@@ -34,11 +34,21 @@ jobs:
 
       - name: Download the release files and check them against their published SHA-256
         run: |
+          tries=0
+          until gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx 'Rotae-mac-arm64.dmg.sha256'; do
+            tries=$((tries + 1))
+            [ "$tries" -lt 60 ] || { echo "the Mac files are not on the release"; exit 1; }
+            sleep 30
+          done
           mkdir release
           cd release
-          gh release download "$TAG" --pattern '*.exe' --pattern '*.msi' --pattern '*.zip' --pattern '*.dmg' --pattern '*.deb' --pattern '*.AppImage' --pattern '*.sha256'
-          for s in *.sha256; do sha256sum -c "$s"; done
-          rm -f *.sha256
+          gh release download "$TAG" --pattern '*.exe' --pattern '*.zip' --pattern '*.dmg' --pattern '*.deb' --pattern '*.rpm' --pattern '*.AppImage' --pattern '*.sha256' --pattern SHA256SUMS
+          cat SHA256SUMS ./*.sha256 > ../published.txt
+          rm SHA256SUMS ./*.sha256
+          for f in *; do
+            grep -qF "$f" ../published.txt || { echo "no published checksum for $f"; exit 1; }
+          done
+          sha256sum --strict -c ../published.txt
           ls -l
 
       - name: Software bill of materials
