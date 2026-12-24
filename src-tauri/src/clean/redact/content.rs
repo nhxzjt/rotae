@@ -123,6 +123,8 @@ pub struct Walker<'a> {
     solid: Vec<bool>,
     painted: std::collections::BTreeSet<(usize, usize)>,
     pub gone_pictures: Vec<Rect>,
+    pub kept: Vec<(Rect, bool)>,
+    pub feet: super::gate::Feet,
     under: Option<Under>,
     looked: Looked,
     reaches: HashMap<String, Reach>,
@@ -416,6 +418,7 @@ impl<'a> Walker<'a> {
             page,
             whole_mode,
             hide_hidden,
+            feet: Default::default(),
             stats: Stats::default(),
             covered_fonts: Default::default(),
             open_q: 0,
@@ -435,6 +438,7 @@ impl<'a> Walker<'a> {
             solid: Vec::new(),
             painted: Default::default(),
             gone_pictures: Vec::new(),
+            kept: Vec::new(),
             under: None,
             looked: Looked::default(),
             reaches: HashMap::new(),
@@ -1076,6 +1080,10 @@ impl<'a> Walker<'a> {
                 let Some(d) = d.filter(|d| self.unclipped(clips, &b, d)).and_then(|d| turn_back(ctm, d)) else {
                     return unsure("a drawing with curves or many points beside a covered text");
                 };
+                if let Some(to) = path_bounds(&sub, ctm, 0.0).filter(|_| d != (0.0, 0.0)) {
+                    let (dx, dy) = (d.0 * ctm[0] + d.1 * ctm[2], d.0 * ctm[1] + d.1 * ctm[3]);
+                    self.keep([to[0] + dx, to[1] + dy, to[2] + dx, to[3] + dy], Shape::Other, brush, true);
+                }
                 out.extend(sub.into_iter().map(|o| shifted(o, d)));
                 continue;
             }
@@ -1127,6 +1135,7 @@ impl<'a> Walker<'a> {
                     Some(_) => changed = true,
                 }
             }
+            self.keep(b, if kind == 0 { Shape::Box } else { Shape::Line }, brush, false);
             if !changed {
                 out.extend(sub);
                 continue;
@@ -1150,6 +1159,17 @@ impl<'a> Walker<'a> {
             out.extend(sub.into_iter().filter(|o| !matches!(o.operator.as_str(), "re" | "m" | "l")));
         }
         Ok(out)
+    }
+
+    fn keep(&mut self, b: Rect, shape: Shape, brush: Brush, moved: bool) {
+        let h = if brush.strokes { brush.half } else { 0.0 };
+        if brush.fills || shape != Shape::Box {
+            self.kept.push(([b[0] - h, b[1] - h, b[2] + h, b[3] + h], moved));
+        }
+        if brush.strokes && shape == Shape::Box {
+            let sides = [[b[0], b[1], b[2], b[1]], [b[0], b[3], b[2], b[3]], [b[0], b[1], b[0], b[3]], [b[2], b[1], b[2], b[3]]];
+            self.kept.extend(sides.map(|s| ([s[0] - h, s[1] - h, s[2] + h, s[3] + h], moved)));
+        }
     }
 
     /// The lines of the page that were laid out anew and lie beside a path with these bounds. A slanted line with a
@@ -1636,7 +1656,17 @@ impl<'a> Walker<'a> {
                                     let boxes: Vec<usize> = if super::planted("no_cut") || hidden {
                                         Vec::new()
                                     } else {
-                                        (0..self.boxes.len()).filter(|&i| covers_enough(&ab, &self.boxes[i])).collect()
+                                        let foot = (m[2] * gs.rise + m[4], m[3] * gs.rise + m[5]);
+                                        let mut under: Vec<usize> = (0..self.boxes.len()).filter(|&i| covers_enough(&ab, &self.boxes[i])).collect();
+                                        let slack = 0.5 * gs.fs.abs() * m[2].hypot(m[3]);
+                                        for i in self.feet.at(foot).filter(|i| !under.contains(i)).collect::<Vec<_>>() {
+                                            let b = &self.boxes[i];
+                                            if !over(&[ab[0] - slack, ab[1] - slack, ab[2] + slack, ab[3] + slack], b) {
+                                                return unsure("a letter that paints far from its place");
+                                            }
+                                            under.push(i);
+                                        }
+                                        under
                                     };
                                     let hit = !boxes.is_empty();
                                     if hit || hidden {

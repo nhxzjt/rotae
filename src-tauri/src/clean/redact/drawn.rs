@@ -473,7 +473,8 @@ fn dots_under_a_box_go_from_the_picture() {
         FAULT.with(|f| f.set("keep_dots"));
         let bad = copies();
         FAULT.with(|f| f.set(""));
-        assert!(bad.iter().any(|o| o.pdf != bad[0].pdf), "{pack:?}: the planted fault is not seen");
+        let seen = |o: &Outcome| o.pdf != bad[0].pdf || matches!(&o.pages[0].kind, Kind::Picture { reason } if reason.starts_with(gate::PICTURE));
+        assert!(bad.iter().any(seen), "{pack:?}: the planted fault is not seen");
     }
 }
 

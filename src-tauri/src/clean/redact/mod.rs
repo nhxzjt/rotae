@@ -13,13 +13,18 @@ mod content;
 mod deep;
 #[cfg(test)]
 mod drawn;
+#[cfg(test)]
+mod edges;
 mod find;
 mod flat;
 mod font;
 mod fontall;
 mod fontcut;
+mod gate;
 #[cfg(test)]
 mod heavy;
+#[cfg(test)]
+mod last_look;
 mod layout;
 mod lists;
 #[cfg(test)]
@@ -104,6 +109,31 @@ thread_local!(pub static FAULT: std::cell::Cell<&'static str> = const { std::cel
 thread_local!(pub static NO_COMPARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 #[cfg(test)]
 thread_local!(pub static NO_VERIFY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+#[cfg(test)]
+thread_local!(pub static ONLY_GATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+fn only_gate() -> bool {
+    #[cfg(test)]
+    {
+        ONLY_GATE.with(|v| v.get())
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
+fn gate_open() -> bool {
+    #[cfg(test)]
+    {
+        NO_VERIFY.with(|v| v.get()) || NO_COMPARE.with(|v| v.get())
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
 pub(crate) fn planted(name: &str) -> bool {
     #[cfg(test)]
     {
@@ -547,12 +577,13 @@ struct Cut {
     pictures_cut: usize,
     /// Where dots of pictures were taken out.
     places: Vec<Rect>,
+    kept: Vec<(Rect, bool)>,
 }
 
 /// Rewrites the instructions of one page and draws the cover last, outside every `q`, clip and transformation of
 /// the page. Err is the reason the page cannot be handled surely.
-fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Cut, String> {
-    let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, soft, (pics, spots, gone_pictures, painted)) = {
+fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool, feet: &gate::Feet) -> Result<Cut, String> {
+    let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, soft, (pics, spots, gone_pictures, painted, kept)) = {
         let mut ops = content::decode(doc, pid).map_err(|e| e.0)?;
         if planted("stop_half") {
             // a reader that stops half way and says nothing
@@ -571,6 +602,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
             ops = n;
         }
         let mut w = Walker::new(doc, boxes, true, page, whole_mode);
+        w.feet = feet.clone();
         let new_ops = w.run(ops, &res, ID as Mat).map_err(|e| e.0)?;
         let soft = w.soft.first().cloned();
         let covers: Vec<[(f64, f64); 4]> = w.plan.covers.iter().map(|c| c.pts).collect();
@@ -578,7 +610,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         let mut bands: Vec<Rect> = w.plan.lines.iter().map(|l| l.band(&page)).collect();
         // a line that was covered whole has no layout, but its bar is drawn and is not compared either
         bands.extend(covers.iter().map(|c| c.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p.0), r[1].min(p.1), r[2].max(p.0), r[3].max(p.1)])));
-        let pics = (w.pics.clone(), w.spots(), w.gone_pictures.clone(), w.painted());
+        let pics = (w.pics.clone(), w.spots(), w.gone_pictures.clone(), w.painted(), w.kept.clone());
         (new_ops, w.stats, w.open_q, covers, empty_boxes, bands, w.covered_fonts.clone(), soft, pics)
     };
     // the dots of pictures under the boxes go from the pictures themselves
@@ -642,6 +674,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         boxes_as_drawn: empty_boxes.len(),
         pictures_cut: places.len(),
         places,
+        kept,
     })
 }
 
@@ -830,6 +863,36 @@ fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64;
     true
 }
 
+fn unmarked<'a>(base: &Document, pages: impl Iterator<Item = &'a ObjectId>) -> Document {
+    let mut doc = base.clone();
+    for pid in pages {
+        let Ok(mut ops) = content::decode(&doc, *pid) else { continue };
+        let all = ops.len();
+        content::drop_marks(&mut ops);
+        if ops.len() == all {
+            continue;
+        }
+        let Ok(bytes) = lopdf::content::Content { operations: ops }.encode() else { continue };
+        let id = doc.add_object(Object::Stream(Stream::new(empty(), bytes)));
+        if let Ok(p) = doc.get_object_mut(*pid).and_then(|p| p.as_dict_mut()) {
+            p.set("Contents", Object::Reference(id));
+        }
+    }
+    doc
+}
+
+fn alike(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>)) -> bool {
+    const PIECE: usize = 8;
+    const MOST: i64 = 128;
+    let (w, h) = (a.0 as usize, a.1 as usize);
+    let mean = |px: &[u8], x: usize, y: usize| {
+        let (x1, y1) = ((x + PIECE).min(w), (y + PIECE).min(h));
+        (y..y1).flat_map(|yy| &px[yy * w + x..yy * w + x1]).map(|v| *v as i64).sum::<i64>() / ((x1 - x) * (y1 - y)) as i64
+    };
+    let from = |side: usize| (0..side.max(PIECE) - PIECE / 2).step_by(PIECE);
+    a.0 == b.0 && a.1 == b.1 && from(h).all(|y| from(w).all(|x| (mean(&a.2, x, y) - mean(&b.2, x, y)).abs() <= MOST))
+}
+
 /// The original without some annotations of its pages.
 fn without_marks(d: &[u8], left: &std::collections::BTreeMap<u32, Vec<usize>>) -> Result<Vec<u8>> {
     let mut doc = Document::load_mem(d).map_err(|e| anyhow!("this PDF could not be read: {e}"))?;
@@ -912,8 +975,12 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
     super::limits::size(&base)?;
     plain_values(&mut base);
     unshare_pages(&mut base)?;
+    if !only_gate() {
+        gate::same_reading(d, &base)?;
+    }
     super::photos::change(&mut base, &|_| None)?;
     let pages = base.get_pages();
+    let original = d;
     // the line of every box, across the page as shown: what is covered with "Cover whole lines", and what is covered of a
     // page that becomes a picture
     let mut lines: std::collections::BTreeMap<usize, (Vec<Way>, Vec<[f64; 4]>)> = Default::default();
@@ -935,6 +1002,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         let over = r.rects.iter().zip(&w).map(|(b, w)| band(*w, shown_size(&v, rot), b)).collect();
         lines.insert(r.page, (w, over));
     }
+    let drawn: std::collections::BTreeMap<usize, Vec<[f64; 4]>> = asked.iter().map(|r| (r.page, r.rects.clone())).collect();
     let banded: Vec<Request> = asked
         .iter()
         .map(|r| {
@@ -989,13 +1057,17 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
     }
     let dark = lists::tidy(&mut base);
     let mut flat_bytes = Vec::new();
-    base.clone().save_to(&mut flat_bytes).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
+    unmarked(&base, asked.iter().filter_map(|p| pages.get(&(*p as u32 + 1)))).save_to(&mut flat_bytes).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
     // the copy is compared with the original without the marks that are left out (they are in the list of what went)
     let shown: Option<Vec<u8>> = if left.values().any(|v| !v.is_empty()) { Some(without_marks(d, &left)?) } else { None };
     let d = shown.as_deref().unwrap_or(d);
+    let mut last = gate::Gate::new(original, &flat_bytes);
+    let (feet, no_feet) = (gate::touched(&flat_bytes, &drawn)?, gate::Feet::default());
     for _ in 0..MAX_PASSES {
         let mut doc = base.clone();
         let mut done: Vec<PageOutcome> = Vec::new();
+        let mut gated: Vec<gate::Page> = Vec::new();
+        let mut laid: std::collections::BTreeMap<usize, (u32, u32, Vec<u8>)> = Default::default();
         let mut user_boxes: Vec<Checked> = Vec::new();
         // the fonts that hold something of the covered text
         let mut touched: std::collections::BTreeSet<ObjectId> = Default::default();
@@ -1007,7 +1079,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             let kind = match (&forced.get(&r.page), &boxes) {
                 (Some(why), _) if !soft_pages.contains(&r.page) => Err((*why).clone()),
                 (None, None) | (Some(_), None) => Err("a page size or turn that cannot be read".to_string()),
-                (f, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines).map(|mut c| {
+                (f, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines, feet.get(&r.page).unwrap_or(&no_feet)).map(|mut c| {
                     if let Some(w) = f {
                         c.soft.get_or_insert_with(|| (*w).clone());
                     }
@@ -1023,14 +1095,22 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                     let mut bytes = Vec::new();
                     doc.clone().save_to(&mut bytes).map_err(|e| anyhow!("the page could not be drawn: {e}"))?;
                     // it has to pass the same checks as a page that stays text
+                    let kept = kept_of(&c, geo);
                     let new = checked(c, r, geo, bx);
-                    if let Some(wrong) = wrong_page(&bytes, d, &flat_bytes, &mut looks, &new).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
+                    let mut wrong = wrong_page(&bytes, d, &flat_bytes, &mut looks, &new).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
+                    if wrong.is_none() && !gate_open() {
+                        let page = gate::Page { index: r.page, boxes: drawn[&r.page].clone(), way: gate::Way::Text { kept } };
+                        wrong = last.look(&bytes, &[page])?.first().map(|w| w.1);
+                    }
+                    if let Some(wrong) = wrong {
                         forced.insert(r.page, format!("{why}; {wrong}"));
                         soft_pages.remove(&r.page);
                         redo = true;
                         continue;
                     }
                     to_picture(&mut doc, pid, &bytes, r.page, &[])?;
+                    laid.insert(r.page, render_grey(&bytes, r.page)?);
+                    gated.push(gate::Page { index: r.page, boxes: drawn[&r.page].clone(), way: gate::Way::Picture { burnt: false } });
                     done.push(PageOutcome {
                         page: r.page + 1,
                         kind: Kind::Picture { reason: format!("{why}; the picture shows the page as laid out again, with the covered letters gone") },
@@ -1049,6 +1129,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                             pictures_cut: c.pictures_cut,
                         },
                     });
+                    gated.push(gate::Page { index: r.page, boxes: drawn[&r.page].clone(), way: gate::Way::Text { kept: kept_of(&c, geo) } });
                     user_boxes.push(checked(c, r, geo, bx));
                 }
                 Err(reason) => {
@@ -1067,7 +1148,9 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                     // markings on the covered lines are gone from the page without its annotations; it is drawn when it
                     // looks like the original otherwise
                     let like = same_outside(&render_grey(d, r.page)?, &render_grey(&flat_bytes, r.page)?, &rects);
-                    to_picture(&mut doc, pid, if like { &flat_bytes } else { d }, r.page, &rects)?;
+                    let burnt: Vec<[f64; 4]> = rects.iter().chain(&drawn[&r.page]).copied().collect();
+                    to_picture(&mut doc, pid, if like { &flat_bytes } else { d }, r.page, &burnt)?;
+                    gated.push(gate::Page { index: r.page, boxes: burnt, way: gate::Way::Picture { burnt: true } });
                     done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason: format!("{reason}{said}") } });
                 }
             }
@@ -1078,6 +1161,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         for (page, why) in &extra {
             let Some(&pid) = pages.get(&(*page as u32 + 1)) else { continue };
             to_picture(&mut doc, pid, d, *page, &[])?;
+            gated.push(gate::Page { index: *page, boxes: Vec::new(), way: gate::Way::Picture { burnt: false } });
             done.push(PageOutcome { page: page + 1, kind: Kind::Picture { reason: format!("{why}; there is no box on this page") } });
         }
         let mut removed: Vec<String> = gone.iter().map(|g| g.to_string()).collect();
@@ -1099,6 +1183,9 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         lists::canonical(&mut doc);
         let mut out = Vec::new();
         doc.save_to(&mut out).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
+        if !gate_open() {
+            gate::same_pages(original, &out)?;
+        }
         // the check that runs every time: the copy is opened again and the text under each box is read
         let mut again = false;
         for c in &user_boxes {
@@ -1108,7 +1195,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             }
         }
         #[cfg(test)]
-        let compare = !NO_COMPARE.with(|v| v.get());
+        let compare = !NO_COMPARE.with(|v| v.get()) && !only_gate();
         #[cfg(not(test))]
         let compare = true;
         if !again && compare {
@@ -1118,6 +1205,21 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             for (page, why) in changed {
                 extra.insert(page, why.into());
                 again = true;
+            }
+        }
+        if !again && !gate_open() {
+            for (page, why) in last.look(&out, &gated).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
+                if done.iter().any(|p| p.page == page + 1 && matches!(p.kind, Kind::Picture { .. })) {
+                    bail!("{why} (page {}), so none was written", page + 1);
+                }
+                forced.insert(page, why.into());
+                soft_pages.remove(&page);
+                again = true;
+            }
+            for (page, look) in &laid {
+                if !alike(look, &render_grey(&out, *page)?) {
+                    bail!("the picture of page {} was not the page that was checked, so no copy was written", page + 1);
+                }
             }
         }
         if !again {
@@ -1178,6 +1280,11 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
 const W_DEFAULT: f64 = 612.0;
 const H_DEFAULT: f64 = 792.0;
 
+fn kept_of(c: &Cut, geo: Option<(Rect, i64)>) -> Vec<gate::Kept> {
+    let Some((vis, rot)) = geo else { return Vec::new() };
+    c.kept.iter().map(|(r, moved)| gate::Kept { at: from_user(&vis, rot, r), moved: *moved }).collect()
+}
+
 /// What is checked on a page whose letters were cut.
 fn checked(c: Cut, r: &Request, geo: Option<(Rect, i64)>, boxes: Vec<Rect>) -> Checked {
     let (vis, rot) = geo.unwrap_or(([0.0, 0.0, W_DEFAULT, H_DEFAULT], 0));
@@ -1190,6 +1297,9 @@ fn checked(c: Cut, r: &Request, geo: Option<(Rect, i64)>, boxes: Vec<Rect>) -> C
 /// look like the original outside the boxes and the changed lines, and what stands on these lines is compared by
 /// counting its letters. The answer: what is wrong. `looks` keeps the drawn pages of the original.
 fn wrong_page(new: &[u8], d: &[u8], flat: &[u8], looks: &mut std::collections::BTreeMap<usize, (u32, u32, Vec<u8>)>, c: &Checked) -> Result<Option<&'static str>> {
+    if only_gate() {
+        return Ok(None);
+    }
     if text_left(new, c.page, &c.boxes, &c.bands)? {
         return Ok(Some("a letter was still readable under a box after cutting"));
     }

@@ -520,7 +520,8 @@ pub(super) mod tests {
         let mut p =
             format!("dup /Private 8 dict dup begin /RD {{string currentfile exch readstring pop}} executeonly def /lenIV 4 def /Subrs {} array\n", letters.len()).into_bytes();
         for (k, c) in letters.iter().enumerate() {
-            let code = [num(100), num(*c as i32), vec![21], num(300), vec![6], num(-150), num(400 + *c as i32), vec![5, 9, 11]].concat();
+            let ink = [num(100), num(*c as i32), vec![21], num(300), vec![6], num(-150), num(400 + *c as i32), vec![5, 9, 11]].concat();
+            let code = if *c == b' ' { vec![11] } else { ink };
             let code = encrypt(&code, 4330);
             p.extend(format!("dup {k} {} RD ", code.len()).into_bytes());
             p.extend(code);

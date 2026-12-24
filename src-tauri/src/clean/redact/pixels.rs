@@ -136,7 +136,7 @@ fn dots(doc: &Document, id: ObjectId, bits: bool) -> Result<image::DynamicImage,
 }
 
 /// Which dots lie under a box: every dot that a box touches.
-fn under(w: usize, h: usize, m: &Mat, spots: &[Rect]) -> Result<(Vec<bool>, Rect), String> {
+pub fn under(w: usize, h: usize, m: &Mat, spots: &[Rect]) -> Result<(Vec<bool>, Rect), String> {
     let det = m[0] * m[3] - m[1] * m[2];
     if det.abs() < 1e-12 {
         return Err("a picture without a size".into());

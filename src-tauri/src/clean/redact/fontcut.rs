@@ -806,19 +806,32 @@ pub fn fixed_tag(doc: &mut Document, f: ObjectId, n: usize) {
     }
 }
 
+#[cfg(test)]
+const THIN: i16 = 120;
+
 /// A small TrueType font for the tests: glyph `g` is a triangle whose points depend on `g`, so that the outline of
 /// each letter can be found in the file.
 #[cfg(test)]
 pub(super) fn synthetic(glyphs: usize) -> Vec<u8> {
+    synthetic_from(glyphs, 20)
+}
+
+#[cfg(test)]
+pub(super) fn synthetic_from(glyphs: usize, start: i16) -> Vec<u8> {
     let mut glyf: Vec<u8> = Vec::new();
     let mut loca: Vec<u8> = Vec::new();
     let mut hmtx: Vec<u8> = Vec::new();
     for g in 0..glyphs {
         loca.extend((glyf.len() as u32).to_be_bytes());
-        let x = 100 + (g as i16) * 7;
-        let pts = [(x, 0i16), (x + 300, 0), (x, 500 + g as i16)];
+        let x = start + g as i16;
+        hmtx.extend(600u16.to_be_bytes());
+        hmtx.extend(x.to_be_bytes());
+        if g == b' ' as usize {
+            continue;
+        }
+        let pts = [(x, 0i16), (x + THIN, 0), (x, 500 + g as i16)];
         glyf.extend(1i16.to_be_bytes());
-        for v in [x, 0, x + 300, 500 + g as i16] {
+        for v in [x, 0, x + THIN, 500 + g as i16] {
             glyf.extend(v.to_be_bytes());
         }
         glyf.extend(2u16.to_be_bytes());
@@ -833,8 +846,6 @@ pub(super) fn synthetic(glyphs: usize) -> Vec<u8> {
         while !glyf.len().is_multiple_of(4) {
             glyf.push(0);
         }
-        hmtx.extend(600u16.to_be_bytes());
-        hmtx.extend(x.to_be_bytes());
     }
     loca.extend((glyf.len() as u32).to_be_bytes());
     let mut head = vec![0u8; 54];
@@ -874,9 +885,9 @@ pub(super) fn synthetic(glyphs: usize) -> Vec<u8> {
 /// The bytes that glyph `g` of a synthetic font is made of.
 #[cfg(test)]
 pub(super) fn outline_of(g: usize) -> Vec<u8> {
-    let x = 100 + (g as i16) * 7;
+    let x = 20 + g as i16;
     let mut v = Vec::new();
-    for p in [x, x + 300, x] {
+    for p in [x, x + THIN, x] {
         v.extend(p.to_be_bytes());
     }
     v
