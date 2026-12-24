@@ -157,7 +157,8 @@ fn text_inside_a_pattern_or_a_mask_that_cannot_be_read_makes_its_page_a_picture(
 
 #[test]
 fn the_offer_finds_a_covered_word_however_it_is_written() {
-    let cases: [(&str, String, Vec<(String, usize)>); 14] = [
+    type Case = (&'static str, String, Vec<(String, usize)>);
+    let cases: [Case; 14] = [
         (NAME, line("Page two names ZANZIBAROV and Zanzibarov"), one(NAME, 2)),
         ("cancer", line("he has cancer, said the doctor"), one("cancer", 1)),
         ("Li", line("we met Li there, in lithium light, li"), one("Li", 1)),
