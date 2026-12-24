@@ -1,6 +1,6 @@
 use super::beside::{try_way, Maker, NAME};
 use super::find::{elsewhere, Found, Search};
-use super::shared::{look_of, over_word, say, Look, OTHER};
+use super::shared::{look_of, over_word, say, told, Look, OTHER};
 use super::tests::{frac, hw};
 use super::*;
 use crate::clean::CoverPage;
@@ -349,4 +349,21 @@ fn a_file_that_covering_refuses_is_refused_by_the_search_at_once() {
     let refused = elsewhere(&pdf, &[CoverPage { page: 0, rects: over_word(NAME) }], "a", &Search::new(&never)).unwrap_err().to_string();
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     assert_eq!(refused, "this PDF has too many drawing instructions for Clean to cover parts of it safely, so no copy was made");
+}
+
+#[test]
+fn a_page_that_shares_something_is_named_as_one_to_look_at() {
+    let mut m = Maker::new();
+    let photo = m.photo();
+    let lists = || dictionary! {"XObject" => dictionary! {"I" => photo}};
+    m.page("q 200 0 0 100 100 400 cm /I Do Q", lists());
+    m.page("q 100 0 0 50 300 200 cm /I Do Q", lists());
+    m.page(OTHER, Dictionary::new());
+    let said = told(&cover(&m.save(Dictionary::new()), box_between(150.0, 425.0, 200.0, 450.0)));
+    assert!(said.contains("Page(s) 2: what you covered may still be seen here, so look at this page in the copy and cover it there too"), "{said}");
+    assert!(said.contains("so look at the other pages before you pass the copy on"), "{said}");
+    let mut m = Maker::new();
+    m.page(&say(NAME), Dictionary::new());
+    let said = told(&cover(&m.save(Dictionary::new()), over_word(NAME)));
+    assert!(!said.contains("may still be seen") && !said.contains("other pages"), "{said}");
 }

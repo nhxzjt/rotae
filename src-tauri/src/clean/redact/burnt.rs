@@ -12,6 +12,9 @@ const UNFIT: &str = "a font that a covered page uses too could not be cut down t
 const DARK: &str = "it could not be read to its end";
 const LOOK: &str = "a comment or a form field on it has a look that cannot be read";
 const NAMED: &str = "a name inside it holds a covered word";
+const LOOK_THERE: &str = "what you covered may still be seen here, so look at this page in the copy and cover it there too";
+const LOOK_ELSEWHERE: &str =
+    "The same picture or drawing on another page is only recognised when it is stored the same way or has the same dots, so look at the other pages before you pass the copy on";
 
 #[derive(Serialize, Debug, Clone, Default)]
 pub struct Told {
@@ -20,6 +23,7 @@ pub struct Told {
     pub links_gone: Vec<usize>,
     pub links_telling: Vec<usize>,
     pub links_odd: Vec<usize>,
+    pub others: bool,
 }
 
 pub type Back<'a> = &'a mut dyn FnMut(Vec<u8>) -> Result<Vec<u8>>;
@@ -160,6 +164,7 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
                         links_gone: on(&mut links.pages(), true),
                         links_telling: on(&mut links.telling.keys().copied(), false),
                         links_odd: on(&mut links.odd.keys().copied(), false),
+                        others: !boxes.is_empty() && pages.len() > boxes.len(),
                     }),
                 });
             }
@@ -191,6 +196,13 @@ impl Told {
             }
         }
         out.extend(why.iter().filter(|w| !w.1.is_empty()).map(|(reason, pages)| format!("Page(s) {} became a picture: {reason}", counted(pages))));
+        let shared: Vec<usize> = why.iter().filter(|w| matches!(w.0, TIED | INSIDE)).flat_map(|w| w.1.iter().copied()).collect::<BTreeSet<_>>().into_iter().collect();
+        if !shared.is_empty() {
+            out.push(format!("Page(s) {}: {LOOK_THERE}", counted(&shared)));
+        }
+        if self.others {
+            out.push(LOOK_ELSEWHERE.to_string());
+        }
         out.push("The words on a page that is a picture cannot be searched or copied any more".to_string());
         if self.as_wide {
             out.push("A black bar is as wide as what it covers, so the space it takes shows; \"Cover whole lines\" hides that too".to_string());
