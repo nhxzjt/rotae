@@ -32,6 +32,8 @@ mod gate;
 mod heavy;
 mod hidden;
 #[cfg(test)]
+mod kept;
+#[cfg(test)]
 mod last_look;
 mod layout;
 mod links;
@@ -1134,7 +1136,11 @@ fn covered_copy(d: &[u8], req: &[Request]) -> Result<Outcome> {
         clock.check()?;
     }
     let covered: Vec<ObjectId> = asked.iter().filter_map(|p| pages.get(&(*p as u32 + 1)).copied()).collect();
-    shapes::part(&mut base, &covered, clock)?;
+    let held = shapes::shared_by(&base, &covered);
+    let all: Vec<ObjectId> = pages.values().copied().collect();
+    if !shapes::part(&mut base, &held, &all, clock)?.is_empty() {
+        bail!("the scans in this PDF share one list of letter shapes that could not be taken apart, so parts of it cannot be covered safely and no copy was made");
+    }
     let dark = lists::tidy(&mut base);
     let mut flat_bytes = Vec::new();
     unmarked(&base, asked.iter().filter_map(|p| pages.get(&(*p as u32 + 1))))

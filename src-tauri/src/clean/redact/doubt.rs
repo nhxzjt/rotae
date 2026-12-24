@@ -239,6 +239,11 @@ fn a_list_of_letter_shapes_that_scans_share_goes_when_one_of_them_is_cut() {
     assert!(o.is_text(), "{:?}", o.kinds());
     assert_eq!(left(&o.pdf), 0);
     assert!(render_grey(&src, 1).unwrap().2 == render_grey(&o.pdf, 1).unwrap().2);
+    let pages = vec![crate::clean::CoverPage { page: 0, rects: vec![frac(128.0, 440.0, 168.0, 490.0)] }];
+    let c = super::beside::try_way("shared-shapes-picture", &src, pages, false, false).unwrap();
+    assert_eq!(c.kinds().len(), 1, "{:?}", c.kinds());
+    assert_eq!(left(&c.pdf), 0);
+    assert!(render_grey(&src, 1).unwrap().2 == render_grey(&c.pdf, 1).unwrap().2);
 }
 
 #[test]

@@ -73,11 +73,15 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
     for (no, page) in &pages {
         clock.check()?;
         let index = *no as usize - 1;
+        let marked = base.get_dictionary(*page).is_ok_and(|d| d.has(b"Annots"));
         if flat::annotations(&mut base, *page, &[], &layers, &mut gone, left.entry(*no).or_default()).is_none() && !boxes.contains_key(&index) {
             extra.insert(index, LOOK);
         }
         if layers.any && flat::forms(&mut base, *page, &layers) == Some(true) {
             gone.insert("what stood in layers that are switched off");
+        }
+        if marked {
+            crate::clean::limits::page(&base, *page)?;
         }
     }
     for no in lists::tidy(&mut base) {
@@ -93,13 +97,12 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
         let page = id_of(r.page).ok_or_else(|| anyhow!(UNREAD))?;
         bars.insert(r.page, bars_of(d, &flat, &base, page, r)?);
     }
-    let ties = ties::find(&source, d, &bars, clock)?;
+    let mut ties = ties::find(&source, d, &bars, clock)?;
     ties.pages.iter().for_each(|p| {
         extra.insert(*p, TIED);
     });
     let wanted = Wanted::under(&[&flat, d], &boxes)?;
     let links = links::read(&source, &wanted);
-    drop(source);
     for p in hidden::pages(&base, &flat, &wanted, |p| boxes.contains_key(&p) || extra.contains_key(&p), clock)? {
         extra.insert(p, HIDDEN);
     }
@@ -110,6 +113,11 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
         extra.entry(*p).or_insert(CHOSEN);
     });
     extra.retain(|p, _| !boxes.contains_key(p));
+    let (gone_pages, rest): (Vec<_>, Vec<_>) = pages.iter().map(|(no, id)| (*no as usize - 1, *id)).partition(|(p, _)| boxes.contains_key(p) || extra.contains_key(p));
+    let ids = |v: Vec<(usize, ObjectId)>| v.into_iter().map(|(_, id)| id).collect::<Vec<_>>();
+    let held = shapes::shared_by(&source, &ids(gone_pages));
+    drop(source);
+    ties.objects.extend(shapes::part(&mut base, &held, &ids(rest), clock)?);
 
     let original = gate::open(d)?;
     let clock = Clock::new(pages.len(), asked.len() + extra.len());

@@ -20,7 +20,7 @@ pub(super) fn over_word(word: &str) -> Vec<[f64; 4]> {
     vec![frac(99.0, 396.0, 101.0 + hw(word, 12.0), 412.0)]
 }
 
-fn over_picture() -> Vec<[f64; 4]> {
+pub(super) fn over_picture() -> Vec<[f64; 4]> {
     vec![frac(95.0, 395.0, 345.0, 525.0)]
 }
 
@@ -42,24 +42,24 @@ fn dots_left(pdf: &[u8], word: &str) -> usize {
     dots(word).chunks(SIDE).filter(|r| super::tests::has(&all, &r[4..SIDE - 4])).count()
 }
 
-fn image(word: &str) -> Stream {
+pub(super) fn image(word: &str) -> Stream {
     Stream::new(
         dictionary! {"Type" => "XObject", "Subtype" => "Image", "Width" => SIDE as i64, "Height" => SIDE as i64, "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8},
         dots(word),
     )
 }
 
-fn four(v: [i64; 4]) -> Object {
+pub(super) fn four(v: [i64; 4]) -> Object {
     v.iter().map(|v| Object::Integer(*v)).collect::<Vec<_>>().into()
 }
 
-fn form_of(m: &mut Maker, body: &str, lists: Dictionary) -> ObjectId {
+pub(super) fn form_of(m: &mut Maker, body: &str, lists: Dictionary) -> ObjectId {
     let mut res = lists;
     res.set("Font", dictionary! {"F1" => m.font});
     m.stream(dictionary! {"Type" => "XObject", "Subtype" => "Form", "BBox" => four([0, 0, 612, 792]), "Resources" => res}, body)
 }
 
-fn xobject(id: ObjectId) -> Dictionary {
+pub(super) fn xobject(id: ObjectId) -> Dictionary {
     dictionary! {"XObject" => dictionary! {"X" => id}}
 }
 
@@ -68,7 +68,7 @@ fn contents(m: &mut Maker, page: ObjectId, parts: &[ObjectId]) {
     m.doc.get_dictionary_mut(page).unwrap().set("Contents", parts);
 }
 
-type Made = (Vec<u8>, Vec<[f64; 4]>);
+pub(super) type Made = (Vec<u8>, Vec<[f64; 4]>);
 
 pub(super) fn rest_of(pdf: &[u8]) -> Vec<u8> {
     let doc = Document::load_mem(pdf).unwrap();
@@ -132,9 +132,9 @@ fn wrong_with(tag: &str, second: Look, make: &dyn Fn(&str) -> Made) -> Vec<Strin
     wrong
 }
 
-type Proof<'a> = (&'a str, Look, &'a dyn Fn(&str) -> Made);
+pub(super) type Proof<'a> = (&'a str, Look, &'a dyn Fn(&str) -> Made);
 
-fn all_right(proofs: &[Proof]) {
+pub(super) fn all_right(proofs: &[Proof]) {
     let wrong: Vec<String> = proofs.iter().flat_map(|(tag, second, make)| wrong_with(tag, *second, *make)).collect();
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
