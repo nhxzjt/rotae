@@ -406,3 +406,30 @@ input[type='color']::-webkit-color-swatch {
   text-decoration: underline;
   cursor: pointer;
 }
+.elsewhere p {
+  margin: 8px 0 0;
+}
+.elsewhere .warn {
+  padding-left: 8px;
+  border-left: 2px solid currentColor;
+}
+.elsewhere button:not(.link) {
+  margin-top: 8px;
+}
+.places {
+  max-height: 16em;
+}
+.places li {
+  align-items: baseline;
+}
+.places li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.place-hint {
+  position: absolute;
+  outline: 2px dashed #4da3ff;
+  outline-offset: 2px;
+  pointer-events: none;
+}

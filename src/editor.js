@@ -2,6 +2,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { initTheme } from './theme.js';
 import { centred, describe, foundNote, kindOf, nudge, summary } from './boxes.js';
+import { countOf, pagesOf, SAME_PICTURE, summaryOf, warningsOf, wordList } from './places.js';
 
 initTheme({ bar: true });
 
@@ -357,7 +358,7 @@ function clean() {
     refresh();
     addButton?.focus();
   };
-  const add = (b, face, label = '', on = page) => {
+  const add = (b, face, label = '', on = page, alone = true) => {
     const el = h('div', { class: 'cover-box', tabindex: '0', role: 'button' });
     const grip = h('span', { class: 'grip', 'aria-hidden': 'true' });
     const tag = h('span', { class: 'tag', 'aria-hidden': 'true' });
@@ -394,7 +395,7 @@ function clean() {
         if (isPdf) askElsewhere();
       }
     });
-    refresh();
+    if (alone) refresh();
     return x;
   };
   if (frame) {
@@ -422,7 +423,7 @@ function clean() {
   // PDF: one page at a time, the switch for whole lines, and the other places where a covered word stands
   const pageSel = h('select', { 'aria-label': 'Page', onchange: (e) => showPage(+e.target.value) });
   const whole = h('input', { type: 'checkbox', id: 'wholelines' });
-  const more = h('div', { role: 'status' });
+  const more = h('div', { class: 'elsewhere' });
   const onPages = (list_) => list_.reduce((all, x) => {
     const at = all.find((p) => p.page === x.page);
     if (at) at.rects.push(x.b);
@@ -432,28 +433,65 @@ function clean() {
   let shown = [];
   async function showPage(i) {
     page = i;
+    clearHints();
     pageSel.value = String(i);
     boxes.forEach((x) => (x.el.hidden = x.page !== i));
     if (!shown[i]) shown[i] = (await invoke('pdf_thumbs', { path, width: 800, only: i }).catch(() => []))[i] || '';
     if (page === i && shown[i]) img.src = shown[i];
   }
   let asking = 0;
+  const search = (pages) => invoke('clean_elsewhere', { path, pages });
+  const clearHints = () => frame?.querySelectorAll('.place-hint').forEach((e) => e.remove());
+  const lookAt = (g) => {
+    const next = g.places[(g.seen = ((g.seen ?? -1) + 1) % g.places.length)];
+    showPage(next.page);
+    next.rects.forEach((b) => {
+      const mark = h('div', { class: 'place-hint', 'aria-hidden': 'true' });
+      place(mark, b);
+      frame.append(mark);
+    });
+  };
+  const coverAll = (groups) => {
+    groups.forEach((g) => g.places.forEach((p) => p.rects.forEach((b) => add(b, false, '', p.page, false))));
+    refresh();
+  };
+  const groupRow = (g) => {
+    const name = g.again ? h('b', {}, 'The same picture or drawing') : h('b', { translate: 'no' }, g.word);
+    return h(
+      'li',
+      {},
+      h('span', {}, name, ' ', h('span', { class: 'value' }, `${countOf(g)} on page(s) ${pagesOf(g)}`)),
+      h('button', { type: 'button', class: 'link', 'aria-label': g.again ? 'Go to the same picture or drawing' : `Go to ${g.word}`, onclick: () => lookAt(g) }, 'Go to'),
+      h('button', { type: 'button', class: 'link', 'aria-label': g.again ? 'Cover the same picture or drawing' : `Cover ${g.word}`, onclick: () => coverAll([g]) }, 'Cover'),
+    );
+  };
+  const showFound = (found) => {
+    const words = wordList(found.words);
+    more.replaceChildren(
+      ...(found.words.length ? [h('p', {}, 'Looked for:', ' ', h('span', { translate: 'no' }, words.shown), ' ', h('span', {}, words.more))] : []),
+      h('p', { role: 'status' }, summaryOf(found)),
+      ...(found.groups.length ? [h('ul', { class: 'overview places', 'aria-label': 'Other places, word by word' }, ...found.groups.map(groupRow))] : []),
+      ...(found.groups.length ? [h('button', { type: 'button', onclick: () => coverAll(found.groups) }, 'Cover all of them')] : []),
+      ...warningsOf(found).map((w) => h('p', { class: 'warn' }, w)),
+      h('p', { class: 'hint' }, SAME_PICTURE),
+    );
+  };
+  const showFailed = (why) =>
+    more.replaceChildren(h('p', { class: 'warn', role: 'status' }, 'The search for other places failed. Look at the other pages yourself.'), h('p', { class: 'hint' }, String(why)));
   function askElsewhere() {
     const turn = ++asking;
+    clearHints();
+    more.replaceChildren(...(boxes.length ? [h('p', { role: 'status' }, 'Looking for other places…')] : []));
+    if (!boxes.length) return void search([]).catch(() => {});
     setTimeout(async () => {
       if (turn !== asking) return;
-      const places = boxes.length ? await invoke('clean_elsewhere', { path, pages: onPages(boxes) }).catch(() => []) : [];
-      if (turn !== asking) return;
-      const n = places.reduce((s, p) => s + p.rects.length, 0);
-      more.replaceChildren(
-        ...(n
-          ? [
-              h('p', {}, n === 1 ? 'A covered word stands at 1 other place without a box.' : `Covered words stand at ${n} other places without a box.`),
-              h('p', { translate: 'no' }, places.map((p) => `${pageSel.options[p.page]?.textContent || p.page + 1}: ${p.rects.length}`).join(', ')),
-              h('button', { type: 'button', onclick: () => places.forEach((p) => p.rects.forEach((b) => add(b, false, '', p.page))) }, 'Cover them too'),
-            ]
-          : []),
+      const [found, why] = await search(onPages(boxes)).then(
+        (f) => [f],
+        (e) => [null, e],
       );
+      if (turn !== asking) return;
+      if (found) showFound(found);
+      else showFailed(why);
     }, 300);
   }
   if (isPdf)
@@ -513,17 +551,20 @@ function clean() {
         ]
       : frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
   );
-  return () => ({
-    action: {
-      op: 'clean',
-      remove_credentials: credits.checked,
-      keep_markup: keepMarkup.checked,
-      remove_notes: notesBox.checked && !notesRow.hidden,
-      boxes: isPdf ? [] : boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
-      ...(isPdf && boxes.length ? { pages: onPages(boxes), whole_lines: whole.checked } : {}),
-    },
-    title: 'Cleaning',
-  });
+  return () => {
+    if (isPdf) search([]).catch(() => {});
+    return {
+      action: {
+        op: 'clean',
+        remove_credentials: credits.checked,
+        keep_markup: keepMarkup.checked,
+        remove_notes: notesBox.checked && !notesRow.hidden,
+        boxes: isPdf ? [] : boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
+        ...(isPdf && boxes.length ? { pages: onPages(boxes), whole_lines: whole.checked } : {}),
+      },
+      title: 'Cleaning',
+    };
+  };
 }
 
 /* ------------------------------------------------------------------ trim */

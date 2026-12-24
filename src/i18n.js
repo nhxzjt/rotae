@@ -2,7 +2,10 @@
 // strings as they appear (wheel, hub, toast, editors). File names and paths are marked
 // translate="no" and left alone.
 
+import { CLEAN, cleanRules } from './i18n-clean.js';
+
 const VI = {
+  ...CLEAN,
   // the windows
   'Drop a file.': 'Thả file vào đây.',
   'Everything Rotae can do with it shows up here. Anywhere else, drag a file and hold Shift.': 'Mọi việc Rotae làm được với file sẽ hiện ở đây. Ở nơi khác, cứ kéo file rồi giữ Shift.',
@@ -353,10 +356,9 @@ const VI = {
   'Start Rotae as your normal user (not with sudo), then try again.': 'Mở Rotae bằng tài khoản thường (không dùng sudo) rồi thử lại.',
   'The browser that turns text into PDF stopped without making one.': 'Trình duyệt dùng để chuyển chữ sang PDF đã dừng mà không tạo được file.',
   'Open the browser once to finish its setup, then try again.': 'Mở trình duyệt một lần để hoàn tất thiết lập rồi thử lại.',
-  'Areas to cover': 'Vùng cần che', 'Add an area': 'Thêm vùng', 'Cover whole lines': 'Che cả dòng', 'Cover them too': 'Che luôn các chỗ đó',
+  'Areas to cover': 'Vùng cần che', 'Add an area': 'Thêm vùng', 'Cover whole lines': 'Che cả dòng',
   'A black bar is as wide as what it covers, so the space it takes shows. Choose this when somebody could guess from a short list of names: the bar then goes from edge to edge of the page.': 'Dải đen rộng bằng phần nó che nên vẫn thấy khoảng trống đó. Chọn mục này khi có người có thể đoán từ một danh sách tên ngắn: dải đen khi đó kéo từ mép này sang mép kia của trang.',
   'Drag on the page over what to cover, or press the button. A page with an area becomes a picture in the copy, and so does a page that shares something under an area with it: their words cannot be searched any more. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.': 'Kéo trên trang để che, hoặc bấm nút. Trang có vùng che sẽ thành ảnh trong bản sao, trang khác dùng chung với nó một phần nằm dưới vùng che cũng vậy: chữ trên đó không tìm kiếm được nữa. Bấm vào một vùng để chọn: Delete để xoá, phím mũi tên để di chuyển, Alt cùng phím mũi tên hoặc kéo góc để đổi cỡ.',
-  'A covered word stands at 1 other place without a box.': 'Một chữ đã che còn nằm ở 1 chỗ khác chưa che.',
   'there is a box on it': 'trang này có vùng che',
   'it shares something with a covered page that lies under a box': 'trang này dùng chung với trang bị che một phần nằm dưới vùng che',
   'a covered word stands on it where nobody can see it': 'trên trang có chữ đã che nằm ở chỗ không ai nhìn thấy',
@@ -421,7 +423,7 @@ const RULES = [
   [/^Page\(s\) ([\d, ]+) became a picture: (.+)$/, (_, pages, why) => `Trang ${pages} đã thành ảnh: ${t(why)}`],
   [/^Page\(s\) ([\d, ]+): (.+)$/, (_, pages, what) => `Trang ${pages}: ${t(what)}`],
   [/^Not in the copy: (.+)$/, (_, all) => `Không có trong bản sao: ${all.split('; ').map(t).join('; ')}`],
-  [/^Covered words stand at (\d+) other places without a box\.$/, 'Các chữ đã che còn nằm ở $1 chỗ khác chưa che.'],
+  ...cleanRules(t),
 ];
 
 let on = false;
@@ -431,7 +433,7 @@ export function t(s) {
   if (s.includes('\n')) return s.split('\n').map(t).join('\n');
   const k = s.trim();
   // function replacements: a "$&" in a file name must stay as it is
-  if (VI[k]) return s.replace(k, () => VI[k]);
+  if (Object.hasOwn(VI, k)) return s.replace(k, () => VI[k]);
   for (const [re, to] of RULES) if (re.test(k)) return s.replace(k, () => k.replace(re, to));
   // "Compressing…" while a job runs
   if (k.endsWith('…') && k.length > 1) {

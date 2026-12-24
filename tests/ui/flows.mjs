@@ -398,9 +398,15 @@ export const flows = [
       await p.waitFor(`${pick}?.options.length >= 3 && document.querySelector('#stage img').naturalWidth > 0`);
       await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Add an area').click()`);
       assert.equal(await p.eval(`document.querySelectorAll('.cover-box:not([hidden])').length`), 1);
-      await p.waitFor(`document.body.textContent.includes('A covered word stands at 1 other place without a box.')`);
-      await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cover them too').click()`);
-      await p.waitFor(`!document.body.textContent.includes('A covered word stands')`);
+      await p.waitFor(`document.body.textContent.includes('Found at 1 other place without an area.')`);
+      assert.match(await p.eval(`document.querySelector('.elsewhere').textContent`), /Looked for: Rosenberg, AB-12.*Rosenberg 1 on page\(s\) 2/);
+      await p.eval(`document.querySelector('.places .link').click()`);
+      await p.waitFor(`document.querySelector('.place-hint') && ${pick}.value === '1'`);
+      await p.eval(`${pick}.value = '0', ${pick}.dispatchEvent(new Event('change'))`);
+      assert.equal(await p.eval(`!!document.querySelector('.place-hint')`), false);
+      await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cover all of them').click()`);
+      await p.waitFor(`document.body.textContent.includes('Found at no other place.')`);
+      assert.match(await p.eval(`document.querySelector('.elsewhere').textContent`), /look at the other pages before you pass the copy on/);
       // the box on the second page is listed but not drawn on the first
       assert.equal(await p.eval(`document.querySelectorAll('.cover-box').length`), 2);
       assert.equal(await p.eval(`document.querySelectorAll('.cover-box:not([hidden])').length`), 1);
@@ -417,6 +423,35 @@ export const flows = [
       assert.deepEqual(a.boxes, []);
       assert.deepEqual(a.pages, [{ page: 0, rects: [[0.35, 0.4, 0.3, 0.2]] }, { page: 1, rects: [[0.1, 0.2, 0.15, 0.02]] }]);
       assert.equal(a.whole_lines, true);
+      assert.deepEqual((await p.calls('clean_elsewhere')).at(-1)[1].pages, [], 'a search that still runs is stopped before the copy is made');
+    },
+  },
+  {
+    name: 'editor: Clean says when the search for other places was cut short, and names what it could not look at',
+    path: `/editor.html?path=${encodeURIComponent(pdf)}&tool=clean`,
+    scn: { elsewhere: { groups: [], read: 40, pages: 90, unread: [2, 3, 4, 9], in_name: 'Rosenberg' } },
+    size: [1000, 720],
+    async run(p, assert) {
+      await p.waitFor(`document.querySelector('#stage img')?.naturalWidth > 0`);
+      await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Add an area').click()`);
+      await p.waitFor(`document.querySelector('.elsewhere .warn')`);
+      const said = await p.eval(`document.querySelector('.elsewhere').textContent`);
+      assert.match(said, /Nothing found on the pages that were looked at\./);
+      assert.match(said, /The search took too long and stopped: 40 of 90 pages were looked at/);
+      assert.match(said, /page\(s\) 2–4, 9, a scan for example/);
+      assert.match(said, /The name of the file holds a covered word/);
+    },
+  },
+  {
+    name: 'editor: Clean says when the search for other places failed',
+    path: `/editor.html?path=${encodeURIComponent(pdf)}&tool=clean`,
+    scn: { elsewhere: 'fails' },
+    size: [1000, 720],
+    async run(p, assert) {
+      await p.waitFor(`document.querySelector('#stage img')?.naturalWidth > 0`);
+      await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Add an area').click()`);
+      await p.waitFor(`document.body.textContent.includes('The search for other places failed. Look at the other pages yourself.')`);
+      assert.match(await p.eval(`document.querySelector('.elsewhere').textContent`), /this PDF could not be read/);
     },
   },
   {
