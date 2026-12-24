@@ -20,6 +20,7 @@ pub(super) const PLACES_BESIDE_LINES: usize = 20_000_000;
 const TIME_FOR_A_FILE: f64 = 100.0;
 const TIME_FOR_A_PAGE: f64 = 0.25;
 const TIME_FOR_A_COVERED_PAGE: f64 = 3.0;
+const TIME_FOR_A_SEARCH: f64 = 45.0;
 
 pub(super) const LATE: &str = "covering parts of this PDF takes longer than Clean allows, so no copy was made";
 
@@ -28,8 +29,20 @@ pub(super) struct Clock(Option<std::time::Instant>);
 
 impl Clock {
     pub fn new(pages: usize, covered: usize) -> Clock {
-        let time = TIME_FOR_A_FILE + TIME_FOR_A_PAGE * pages as f64 + TIME_FOR_A_COVERED_PAGE * covered as f64;
-        Clock(std::time::Instant::now().checked_add(std::time::Duration::from_secs_f64(time)))
+        Clock::of(TIME_FOR_A_FILE + TIME_FOR_A_PAGE * pages as f64 + TIME_FOR_A_COVERED_PAGE * covered as f64)
+    }
+
+    pub fn for_a_search() -> Clock {
+        Clock::of(TIME_FOR_A_SEARCH)
+    }
+
+    #[cfg(test)]
+    pub fn over() -> Clock {
+        Clock::of(0.0)
+    }
+
+    fn of(seconds: f64) -> Clock {
+        Clock(std::time::Instant::now().checked_add(std::time::Duration::from_secs_f64(seconds)))
     }
 
     pub fn is_late(&self) -> bool {

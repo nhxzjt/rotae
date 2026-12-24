@@ -4,7 +4,10 @@
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 mod av;
 mod limits;
@@ -394,16 +397,32 @@ pub async fn clean_scan(window: tauri::WebviewWindow, path: String) -> Result<Sc
     tauri::async_runtime::spawn_blocking(move || scan(&p).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
 }
 
-/// Where the words under the areas of a PDF stand besides, so that the window can offer to cover them too. What the
-/// words are is not sent anywhere, not even to the window.
+static SEARCHES: std::sync::Mutex<BTreeMap<String, Arc<AtomicU64>>> = std::sync::Mutex::new(BTreeMap::new());
+
+fn new_search(window: &str) -> (Arc<AtomicU64>, u64) {
+    let mut all = SEARCHES.lock().unwrap_or_else(|e| e.into_inner());
+    let turns = all.entry(window.to_string()).or_default().clone();
+    let turn = turns.fetch_add(1, Ordering::SeqCst) + 1;
+    (turns, turn)
+}
+
 #[tauri::command]
-pub async fn clean_elsewhere(window: tauri::WebviewWindow, path: String, pages: Vec<CoverPage>) -> Result<Vec<CoverPage>, String> {
+pub async fn clean_elsewhere(window: tauri::WebviewWindow, path: String, pages: Vec<CoverPage>) -> Result<redact::Found, String> {
     let own = window.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()));
     if own.as_deref() != Some(path.as_str()) {
         return Err("this window can only look at its own file".into());
     }
+    let (turns, turn) = new_search(window.label());
+    if pages.iter().all(|p| p.rects.is_empty()) {
+        return Ok(redact::Found::default());
+    }
     let p = std::path::PathBuf::from(path);
-    tauri::async_runtime::spawn_blocking(move || load(&p).and_then(|d| redact::elsewhere(&d, &pages)).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
+    let search = move || {
+        let stopped = || turns.load(Ordering::SeqCst) != turn;
+        let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        redact::elsewhere(&load(&p)?, &pages, &name, &redact::Search::new(&stopped))
+    };
+    tauri::async_runtime::spawn_blocking(move || search().map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -422,7 +441,8 @@ pub fn run_action(paths: &[PathBuf], action: &crate::engines::Action, progress: 
         }
         bail!("Clean does not know this kind of file yet");
     }
-    let done = clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes, pages: pages.clone(), whole_lines: *whole_lines })?;
+    let done =
+        clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes, pages: pages.clone(), whole_lines: *whole_lines })?;
     let n = done.removed.len();
     if n == 0 {
         if done.covered.is_none() {

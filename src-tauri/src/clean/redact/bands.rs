@@ -61,8 +61,12 @@ fn shown_in_all(pdfs: &[&[u8]], index: usize) -> Result<Shown> {
     all.ok_or_else(|| anyhow::anyhow!(super::UNREAD))
 }
 
+pub fn is_over(b: &Rect, ink: &Rect, cell: &Rect, size: (f64, f64)) -> bool {
+    gate::ink_touched(ink, b, size) || covers_enough(&joined(ink, cell), b)
+}
+
 fn is_touched(b: &Rect, l: &Seen) -> bool {
-    gate::ink_touched(&l.ink, b, (1.0, 1.0)) || covers_enough(&l.whole, b)
+    is_over(b, &l.ink, &l.whole, (1.0, 1.0))
 }
 
 fn turned_beside(s: &Shown, line: &Rect, turns: &[i32], most: f64) -> Option<Rect> {

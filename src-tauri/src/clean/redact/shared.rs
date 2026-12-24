@@ -489,7 +489,7 @@ fn a_covered_word_that_nobody_can_see_makes_its_page_a_picture() {
 fn a_covered_word_that_can_be_seen_on_another_page_is_offered_and_stays() {
     let (pdf, rects) = second_page(NAME, &format!("{OTHER} BT /F1 10 Tf 72 500 Td (Copy of {NAME} for the file) Tj ET"), &|_, _| {});
     let pages = vec![CoverPage { page: 0, rects }];
-    assert_eq!(elsewhere(&pdf, &pages).unwrap().iter().map(|p| p.rects.len()).sum::<usize>(), 1);
+    assert_eq!(elsewhere(&pdf, &pages, "a", &Search::new(&|| false)).unwrap().count(), 1);
     let c = try_way("seen", &pdf, pages, false, false).unwrap();
     assert_eq!((look_of(&c, 1), look_of(&c, 2)), (Picture, Text), "{:?}", c.kinds());
     assert!(super::tests::pdfium_text(&c.pdf).contains(NAME));

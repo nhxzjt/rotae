@@ -1,7 +1,7 @@
-use super::content::bounds_of;
 use super::lists::{self, Holder};
+use super::words::{self, Covered, Letter};
 use super::{gate, Rect, UNREAD};
-use crate::clean::limits::Clock;
+use crate::clean::limits::{Clock, LETTERS_COMPARED};
 use anyhow::{anyhow, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdfium_render::prelude::*;
@@ -11,26 +11,10 @@ const DPI: f32 = 150.0;
 const LONGEST: i32 = 6000;
 const SEEN: u8 = 40;
 const CROSSED: f64 = 0.3;
-const SOLID: usize = 5;
-const LONG: usize = 8;
-const COMMON: [&str; 78] = [
-    "about", "after", "all", "am", "an", "and", "any", "are", "as", "at", "be", "been", "but", "by", "can", "date", "did", "do", "dr", "for", "from", "go", "had", "has", "have",
-    "he", "her", "him", "his", "how", "if", "in", "into", "is", "it", "its", "may", "me", "mr", "mrs", "ms", "my", "name", "no", "not", "of", "on", "one", "or", "our", "out",
-    "page", "she", "so", "some", "such", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "to", "up", "us", "was", "we", "were", "when", "which",
-    "who", "will", "with", "you",
-];
-
-struct Letter {
-    sign: char,
-    capital: bool,
-    word: usize,
-    cell: Rect,
-    ink: Option<Rect>,
-    painted: bool,
-}
+const ROWS: f64 = 256.0;
 
 pub struct Wanted {
-    words: BTreeSet<String>,
+    covered: Covered,
     solid: BTreeSet<String>,
 }
 
@@ -38,81 +22,19 @@ fn is_letter(c: char) -> bool {
     c.is_alphanumeric() || ('\u{E000}'..='\u{F8FF}').contains(&c)
 }
 
-fn letters(page: &PdfPage) -> Result<Vec<Letter>> {
-    let to_shown = gate::shown_place(page)?;
-    let text = page.text().map_err(|_| anyhow!(UNREAD))?;
-    let place = |b: PdfRect| bounds_of(&to_shown, b.left().value as f64, b.bottom().value as f64, b.right().value as f64, b.top().value as f64);
-    let (mut out, mut word, mut open) = (Vec::new(), 0, false);
-    for c in text.chars().iter() {
-        let (sign, cell) = (c.unicode_char().unwrap_or(' '), c.loose_bounds());
-        let Some(cell) = cell.ok().filter(|_| is_letter(sign)) else {
-            word += open as usize;
-            open = false;
-            continue;
-        };
-        open = true;
-        let ink = c.tight_bounds().ok().map(place);
-        let painted = !matches!(c.render_mode(), Ok(PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping));
-        out.extend(sign.to_lowercase().map(|s| Letter { sign: s, capital: !sign.is_lowercase() && !sign.is_ascii_digit(), word, cell: place(cell), ink, painted }));
-    }
-    Ok(out)
-}
-
-fn telling(word: &str, capital: bool) -> bool {
-    let n = word.chars().count();
-    !COMMON.contains(&word) && (n >= LONG || n >= 2 && capital || n >= 3 && word.chars().any(|c| c.is_ascii_digit()))
-}
-
-fn words_of(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|c: char| !is_letter(c)).filter(|w| !w.is_empty()).map(str::to_lowercase)
-}
-
 impl Wanted {
-    pub fn under(flat: &[u8], boxes: &BTreeMap<usize, Vec<[f64; 4]>>) -> Result<Wanted> {
-        let pdf = gate::open(flat)?;
-        let mut out = Wanted { words: BTreeSet::new(), solid: BTreeSet::new() };
-        for (index, boxes) in boxes {
-            let all = letters(&gate::page_of(&pdf, *index)?)?;
-            let covered = |l: &&Letter| {
-                let (x, y) = ((l.cell[0] + l.cell[2]) / 2.0, (l.cell[1] + l.cell[3]) / 2.0);
-                boxes.iter().any(|b| x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3])
-            };
-            let mut found: BTreeMap<usize, Vec<&Letter>> = BTreeMap::new();
-            all.iter().filter(covered).for_each(|l| found.entry(l.word).or_default().push(l));
-            let mut row: Vec<(usize, String, bool)> = Vec::new();
-            for (at, word) in found {
-                let text: String = word.iter().map(|l| l.sign).collect();
-                let tells = telling(&text, word[0].capital);
-                if row.last().is_some_and(|r| r.0 + 1 != at) {
-                    out.keep(&std::mem::take(&mut row));
-                }
-                row.push((at, text, tells));
-            }
-            out.keep(&row);
-        }
-        Ok(out)
-    }
-
-    fn keep(&mut self, row: &[(usize, String, bool)]) {
-        for (_, w, _) in row.iter().filter(|r| r.2) {
-            if w.chars().count() >= SOLID {
-                self.solid.insert(w.clone());
-            }
-            self.words.insert(w.clone());
-        }
-        let all: String = row.iter().map(|r| r.1.as_str()).collect();
-        if row.len() > 1 && all.chars().count() >= SOLID && row.iter().any(|r| r.2) {
-            self.solid.insert(all);
-        }
+    pub fn under(pdfs: &[&[u8]], boxes: &BTreeMap<usize, Vec<[f64; 4]>>) -> Result<Wanted> {
+        let covered = words::covered(pdfs, boxes)?;
+        let solid = covered.solid().clone();
+        Ok(Wanted { covered, solid })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.words.is_empty() && self.solid.is_empty()
+        self.covered.is_empty()
     }
 
     pub fn is_in(&self, text: &str) -> bool {
-        let solid: String = words_of(text).collect();
-        self.solid.iter().any(|s| solid.contains(s.as_str())) || words_of(text).any(|w| self.words.contains(&w))
+        self.covered.in_text(text).is_some()
     }
 
     pub fn is_inside(&self, bytes: &[u8]) -> bool {
@@ -133,26 +55,6 @@ impl Wanted {
             starts[b.to_ascii_uppercase() as usize] = true;
         }
         bytes.iter().enumerate().any(|(at, b)| starts[*b as usize] && marks.iter().any(|m| bytes.get(at..at + m.len()).is_some_and(|part| part.eq_ignore_ascii_case(m))))
-    }
-
-    fn places(&self, page: &[Letter]) -> Vec<std::ops::Range<usize>> {
-        let mut out = Vec::new();
-        let mut at = 0;
-        for w in page.chunk_by(|a, b| a.word == b.word) {
-            if self.words.contains(&w.iter().map(|l| l.sign).collect::<String>()) {
-                out.push(at..at + w.len());
-            }
-            at += w.len();
-        }
-        let (mut text, mut starts) = (String::new(), Vec::new());
-        for (k, l) in page.iter().enumerate() {
-            starts.extend(std::iter::repeat_n(k, l.sign.len_utf8()));
-            text.push(l.sign);
-        }
-        for s in &self.solid {
-            out.extend(text.match_indices(s.as_str()).map(|(b, m)| starts[b]..starts[b + m.len() - 1] + 1));
-        }
-        out
     }
 }
 
@@ -185,11 +87,25 @@ fn is_seen(l: &Letter, with: &image::RgbImage, bare: &image::RgbImage) -> bool {
     (y0..y1).any(|y| (x0..x1).any(|x| with.get_pixel(x, y).0.iter().zip(bare.get_pixel(x, y).0).any(|(a, b)| a.abs_diff(b) >= SEEN)))
 }
 
-fn is_crossed(all: &[Letter], at: &BTreeSet<usize>) -> bool {
+fn is_crossed(all: &[Letter], at: &BTreeSet<usize>, clock: Clock) -> Result<bool> {
     let area = |r: &Rect| (r[2] - r[0]).max(0.0) * (r[3] - r[1]).max(0.0);
     let shared = |a: &Rect, b: &Rect| area(&[a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]);
-    let others: Vec<(&Letter, Rect)> = all.iter().enumerate().filter(|(k, _)| !at.contains(k)).filter_map(|(_, l)| Some((l, l.ink?))).collect();
-    at.iter().filter_map(|k| Some((&all[*k], all[*k].ink?))).any(|(l, ink)| others.iter().any(|(o, r)| o.sign != l.sign && shared(&ink, r) > CROSSED * area(&ink).min(area(r))))
+    let rows = |r: &Rect| (r[1] * ROWS).floor() as i64..=(r[3] * ROWS).floor().min(r[1] * ROWS + ROWS) as i64;
+    let mut others: BTreeMap<i64, Vec<(char, Rect)>> = BTreeMap::new();
+    for (sign, ink) in all.iter().enumerate().filter(|(k, _)| !at.contains(k)).filter_map(|(_, l)| Some((l.sign, l.ink?))) {
+        rows(&ink).for_each(|y| others.entry(y).or_default().push((sign, ink)));
+    }
+    let mut compared = 0;
+    for (l, ink) in at.iter().filter_map(|k| Some((&all[*k], all[*k].ink?))) {
+        clock.check()?;
+        for near in rows(&ink).filter_map(|y| others.get(&y)) {
+            compared += near.len();
+            if compared > LETTERS_COMPARED || near.iter().any(|(sign, r)| *sign != l.sign && shared(&ink, r) > CROSSED * area(&ink).min(area(r))) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 pub fn pages(base: &Document, flat: &[u8], wanted: &Wanted, pass: impl Fn(usize) -> bool, clock: Clock) -> Result<BTreeSet<usize>> {
@@ -202,12 +118,12 @@ pub fn pages(base: &Document, flat: &[u8], wanted: &Wanted, pass: impl Fn(usize)
     let mut found: BTreeMap<usize, Vec<Letter>> = BTreeMap::new();
     for index in (0..pdf.pages().len() as usize).filter(|i| !pass(*i)) {
         clock.check()?;
-        let all = letters(&gate::page_of(&pdf, index)?)?;
-        let at: BTreeSet<usize> = wanted.places(&all).into_iter().flatten().collect();
-        if is_crossed(&all, &at) {
+        let read = words::read(&gate::page_of(&pdf, index)?)?;
+        let at: BTreeSet<usize> = wanted.covered.places(&read, false).into_iter().flat_map(|p| p.at).collect();
+        if is_crossed(&read.letters, &at, clock)? {
             out.insert(index);
         } else if !at.is_empty() {
-            found.insert(index, all.into_iter().enumerate().filter(|(k, _)| at.contains(k)).map(|(_, l)| l).collect());
+            found.insert(index, read.letters.into_iter().enumerate().filter(|(k, _)| at.contains(k)).map(|(_, l)| l).collect());
         }
     }
     let on: Vec<ObjectId> = found.keys().filter_map(|i| ids.get(&(*i as u32 + 1)).copied()).collect();
@@ -229,6 +145,119 @@ pub fn pages(base: &Document, flat: &[u8], wanted: &Wanted, pass: impl Fn(usize)
             out.insert(index);
         }
     }
+    Ok(out)
+}
+
+fn mask_groups(o: &Object, out: &mut BTreeSet<ObjectId>) {
+    let inside = |d: &Dictionary, out: &mut BTreeSet<ObjectId>| {
+        if d.get(b"S").and_then(|n| n.as_name()).is_ok_and(|n| matches!(n, b"Alpha" | b"Luminosity")) {
+            out.extend(d.get(b"G").and_then(|g| g.as_reference()));
+        }
+        d.iter().for_each(|(_, v)| mask_groups(v, out));
+    };
+    match o {
+        Object::Dictionary(d) => inside(d, out),
+        Object::Stream(s) => inside(&s.dict, out),
+        Object::Array(a) => a.iter().for_each(|o| mask_groups(o, out)),
+        _ => {}
+    }
+}
+
+fn is_pattern(o: &Object) -> bool {
+    o.as_stream().is_ok_and(|s| s.dict.get(b"PatternType").is_ok_and(|n| n.as_i64().ok() == Some(1)))
+}
+
+fn writes(doc: &Document, id: ObjectId) -> Option<bool> {
+    let mut text = false;
+    for id in lists::reach(doc, id).into_iter().filter(|i| *i == id || doc.get_object(*i).and_then(|o| o.as_stream()).is_ok_and(|s| s.dict.has(b"BBox"))) {
+        text |= lists::read(doc, Holder::Stream(id))?.0.iter().any(|o| matches!(o.operator.as_str(), "Tj" | "TJ" | "'" | "\""));
+    }
+    Some(text)
+}
+
+pub fn inside_of(base: &Document, wanted: &Wanted, pass: impl Fn(usize) -> bool, clock: Clock) -> Result<BTreeSet<usize>> {
+    let mut out = BTreeSet::new();
+    if wanted.is_empty() || super::planted("no_inside") {
+        return Ok(out);
+    }
+    let mut all: BTreeSet<ObjectId> = base.objects.iter().filter(|(_, o)| is_pattern(o)).map(|(id, _)| *id).collect();
+    base.objects.values().for_each(|o| mask_groups(o, &mut all));
+    if all.is_empty() {
+        return Ok(out);
+    }
+    let pages: Vec<(usize, Vec<ObjectId>)> = base
+        .get_pages()
+        .into_iter()
+        .map(|(no, page)| (no as usize - 1, page))
+        .filter(|(index, _)| !pass(*index))
+        .map(|(index, page)| (index, lists::reach(base, page).into_iter().filter(|id| all.contains(id)).collect()))
+        .collect();
+    let used: BTreeSet<ObjectId> = pages.iter().flat_map(|(_, ids)| ids).copied().collect();
+    let mut bad = BTreeSet::new();
+    let mut written = Vec::new();
+    for id in used {
+        clock.check()?;
+        match writes(base, id) {
+            Some(true) => written.push(id),
+            Some(false) => {}
+            None => {
+                bad.insert(id);
+            }
+        }
+    }
+    if !written.is_empty() {
+        let bytes = as_pages(base, &written)?;
+        let pdf = gate::open(&bytes)?;
+        for (k, id) in written.iter().enumerate() {
+            clock.check()?;
+            let read = words::read(&gate::page_of(&pdf, k)?)?;
+            if read.unknown > 0 || read.letters.is_empty() || !wanted.covered.places(&read, false).is_empty() {
+                bad.insert(*id);
+            }
+        }
+    }
+    out.extend(pages.into_iter().filter(|(_, ids)| ids.iter().any(|id| bad.contains(id))).map(|(index, _)| index));
+    Ok(out)
+}
+
+fn as_pages(base: &Document, streams: &[ObjectId]) -> Result<Vec<u8>> {
+    let mut doc = base.clone();
+    let tree = doc.new_object_id();
+    let mut kids: Vec<Object> = Vec::new();
+    for id in streams {
+        let mut look = doc.get_object(*id).and_then(|o| o.as_stream()).map_err(|_| anyhow!(UNREAD))?.clone();
+        for k in [b"PatternType".as_slice(), b"PaintType", b"TilingType", b"XStep", b"YStep", b"Matrix", b"Group"] {
+            look.dict.remove(k);
+        }
+        look.dict.set("Type", "XObject");
+        look.dict.set("Subtype", "Form");
+        let look = doc.add_object(look);
+        let draw = doc.add_object(lopdf::Stream::new(Dictionary::new(), b"/X Do".to_vec()));
+        let mut forms = Dictionary::new();
+        forms.set("X", look);
+        let mut lists = Dictionary::new();
+        lists.set("XObject", forms);
+        let mut page = Dictionary::new();
+        page.set("Type", "Page");
+        page.set("Parent", tree);
+        page.set("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()]);
+        page.set("Contents", draw);
+        page.set("Resources", lists);
+        kids.push(doc.add_object(page).into());
+    }
+    let mut group = Dictionary::new();
+    group.set("Type", "Pages");
+    group.set("Count", kids.len() as i64);
+    group.set("Kids", kids);
+    doc.objects.insert(tree, Object::Dictionary(group));
+    let mut catalog = Dictionary::new();
+    catalog.set("Type", "Catalog");
+    catalog.set("Pages", tree);
+    let catalog = doc.add_object(catalog);
+    doc.trailer.set("Root", catalog);
+    doc.prune_objects();
+    let mut out = Vec::new();
+    doc.save_to(&mut out).map_err(|_| anyhow!(UNREAD))?;
     Ok(out)
 }
 

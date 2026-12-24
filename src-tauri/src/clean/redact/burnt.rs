@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const BOXED: &str = "there is a box on it";
 const HIDDEN: &str = "a covered word stands on it where nobody can see it";
+const INSIDE: &str = "a covered word stands inside a pattern or a mask on it, or the text in there cannot be read";
 const UNFIT: &str = "a font that a covered page uses too could not be cut down to the letters that are still shown";
 const DARK: &str = "it could not be read to its end";
 const LOOK: &str = "a comment or a form field on it has a look that cannot be read";
@@ -90,11 +91,14 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
     ties.pages.iter().for_each(|p| {
         extra.insert(*p, TIED);
     });
-    let wanted = Wanted::under(&flat, &boxes)?;
+    let wanted = Wanted::under(&[&flat, d], &boxes)?;
     let links = links::read(&source, &wanted);
     drop(source);
     for p in hidden::pages(&base, &flat, &wanted, |p| boxes.contains_key(&p) || extra.contains_key(&p), clock)? {
         extra.insert(p, HIDDEN);
+    }
+    for p in hidden::inside_of(&base, &wanted, |p| boxes.contains_key(&p) || extra.contains_key(&p), clock)? {
+        extra.insert(p, INSIDE);
     }
     extra.retain(|p, _| !boxes.contains_key(p));
 
@@ -107,7 +111,7 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
         for index in boxes.keys().chain(extra.keys()) {
             clock.check()?;
             let page = id_of(*index).ok_or_else(|| anyhow!(UNREAD))?;
-            if extra.get(index).is_none_or(|why| matches!(*why, TIED | HIDDEN)) {
+            if extra.get(index).is_none_or(|why| matches!(*why, TIED | HIDDEN | INSIDE)) {
                 touched.extend(lists::fonts_of(&base, page));
             }
             if !shots.contains_key(index) {

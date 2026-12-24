@@ -3,6 +3,9 @@
 //! Nothing here ever says the file is "safe": it lists what was removed, what was
 //! looked into and what was not. The words under a box are held in memory only and never go into an error or a log.
 
+mod again;
+#[cfg(test)]
+mod asked;
 #[cfg(test)]
 mod attack;
 mod bands;
@@ -61,8 +64,9 @@ mod ties;
 mod type1;
 #[cfg(test)]
 mod wordlike;
+mod words;
 
-pub use find::elsewhere;
+pub use find::{elsewhere, Found, Search};
 pub use over::text_under_shapes;
 
 use crate::clean::limits::Clock;

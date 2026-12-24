@@ -932,14 +932,15 @@ fn covered_words_are_found_at_their_other_places() {
     let x = 72.0 + hw("the ", 12.0);
     // "Alpha of" is covered
     let b = frac(x, 696.0, x + hw("Alpha of", 12.0), 712.0);
-    let found = find::elsewhere(&d, &[crate::engines::CoverPage { page: 0, rects: vec![b] }]).unwrap();
+    let offered = |asked: &[crate::engines::CoverPage]| elsewhere(&d, asked, "a", &Search::new(&|| false)).unwrap();
+    let found = offered(&[crate::engines::CoverPage { page: 0, rects: vec![b] }]).groups[0].places.clone();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].rects.len(), 3, "{:?}", found[0].rects);
     // the place is that of the word: it can be covered just as it is given back
     let again = redact(&d, &[Request { page: 0, rects: [vec![b], found[0].rects.clone()].concat(), whole_lines: false }]).unwrap();
     let left = pdfium_text(&again.pdf).to_lowercase();
     assert_eq!(left.matches("alpha").count(), 1, "only the alphabet stays: {left}");
-    assert!(find::elsewhere(&d, &[]).unwrap().is_empty());
+    assert_eq!(offered(&[]), Found::default());
 }
 
 /// An instruction that PDF does not know is passed over by every reader: the copy has none, whatever it says.
