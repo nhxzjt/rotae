@@ -254,6 +254,7 @@ pub fn run() {
             let first = settings::first_run(&handle);
             settings::update(&handle, |s| *s = settings::load(&handle));
             engines::tools::set_bin_dir(bin_dir(app));
+            std::thread::spawn(naming::clear_left_behind);
             app.manage(jobs::start(handle.clone()));
             windows::create(&handle)?;
             // a desktop without a tray (GNOME without the AppIndicator extension) still gets the

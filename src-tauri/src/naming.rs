@@ -214,6 +214,45 @@ pub fn temp_file(ext: &str) -> PathBuf {
     p
 }
 
+#[cfg(windows)]
+pub fn is_program_running(pid: u32) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, STILL_ACTIVE},
+        System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        let mut code = 0u32;
+        let known = GetExitCodeProcess(h, &mut code) != 0;
+        CloseHandle(h);
+        !known || code == STILL_ACTIVE as u32
+    }
+}
+
+#[cfg(unix)]
+pub fn is_program_running(pid: u32) -> bool {
+    let Some(pid) = i32::try_from(pid).ok().filter(|p| *p > 0) else { return false };
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
+pub fn maker_of(name: &str) -> Option<u32> {
+    let (pid, n) = name.split_once('.')?.0.split_once('-')?;
+    let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (plain(pid) && plain(n)).then(|| pid.parse().ok()).flatten()
+}
+
+pub fn clear_left_behind() {
+    for e in std::fs::read_dir(temp_root()).into_iter().flatten().flatten() {
+        let maker = maker_of(&e.file_name().to_string_lossy());
+        if maker.is_some_and(|pid| !is_program_running(pid)) && e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Image,

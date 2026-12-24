@@ -1325,8 +1325,6 @@ fn covered_copy(d: &[u8], req: &[Request]) -> Result<Outcome> {
     bail!("the copy could not be made reliable, so none was written")
 }
 
-/// Writes the copy under a temporary name in the folder of `out` and moves it when it is whole. A file of that
-/// name that belongs to somebody is never replaced, and the temporary file is removed when anything fails.
 pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Result<Written> {
     use std::io::Write;
     if out.exists() {
@@ -1335,14 +1333,13 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
     let d = std::fs::read(src)?;
     let dir = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let stem = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let part = Part::new(dir, &stem)?;
-    let mut on_disk = |bytes: Vec<u8>| part.write(&bytes).and_then(|_| std::fs::read(&part.0)).map_err(|_| anyhow!(UNSAVED));
+    drop(Part::new(dir, &stem)?);
+    let unchecked = Part(crate::naming::temp_file("part"));
+    let mut on_disk = |bytes: Vec<u8>| unchecked.write(&bytes).and_then(|_| std::fs::read(&unchecked.0)).map_err(|_| anyhow!(UNSAVED));
     let o = redact_through(&d, req, text, &mut on_disk)?;
-    if text {
-        on_disk(o.pdf.clone())?;
-    }
-    let done = std::fs::read(&part.0).map_err(|_| anyhow!(UNSAVED))?;
-    if done != o.pdf {
+    drop(unchecked);
+    let part = Part::new(dir, &stem)?;
+    if part.write(&o.pdf).and_then(|_| std::fs::read(&part.0)).map_err(|_| anyhow!(UNSAVED))? != o.pdf {
         bail!(UNSAVED);
     }
     let moved = std::fs::hard_link(&part.0, out).or_else(|e| {
@@ -1365,10 +1362,21 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
     Ok(Written { pages: o.pages, removed: o.removed, unread: o.unread, told: o.told })
 }
 
+fn clear_parts(dir: &Path, stem: &str) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let own = name.strip_prefix(&format!(".{stem}.")).filter(|n| n.ends_with(".part"));
+        if own.and_then(crate::naming::maker_of).is_some_and(|pid| !crate::naming::is_program_running(pid)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 struct Part(std::path::PathBuf);
 
 impl Part {
     fn new(dir: &Path, stem: &str) -> Result<Part> {
+        clear_parts(dir, stem);
         for k in 0..50u32 {
             let t = dir.join(format!(".{stem}.{}-{k}.part", std::process::id()));
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
@@ -1382,7 +1390,7 @@ impl Part {
 
     fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
         use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(&self.0)?;
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&self.0)?;
         f.write_all(bytes).and_then(|_| f.sync_all())
     }
 }

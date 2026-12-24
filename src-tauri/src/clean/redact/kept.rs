@@ -178,3 +178,33 @@ fn plain_name_of(_: usize, c: char) -> String {
         c => c.into(),
     }
 }
+
+#[test]
+fn what_a_stopped_run_left_is_cleared_and_nothing_else() {
+    const ENDED: u32 = 4_294_967_292;
+    assert!(crate::naming::is_program_running(std::process::id()) && !crate::naming::is_program_running(ENDED));
+    let root = crate::naming::temp_root();
+    std::fs::create_dir_all(&root).unwrap();
+    let mine = root.join(format!("{}-999999999.part", std::process::id()));
+    let (old, other) = (root.join(format!("{ENDED}-7.part")), root.join("notes 7.part"));
+    [&mine, &old, &other].iter().for_each(|p| std::fs::write(p, b"%PDF").unwrap());
+    crate::naming::clear_left_behind();
+    assert!(mine.exists() && other.exists() && !old.exists());
+    [&mine, &other].iter().for_each(|p| std::fs::remove_file(p).unwrap());
+
+    super::tests::engine();
+    let dir = crate::testdir::TestDir::new("left-parts");
+    let mut m = Maker::new();
+    m.page(&say(NAME), Dictionary::new());
+    let src = dir.join("a.pdf");
+    std::fs::write(&src, m.save(Dictionary::new())).unwrap();
+    let out = dir.join("b.pdf");
+    let left = [format!(".b.pdf.{ENDED}-0.part"), format!(".b.pdf.{}-9.part", std::process::id()), ".b.pdf.mine.part".into(), format!(".c.pdf.{ENDED}-0.part")];
+    left.iter().for_each(|n| std::fs::write(dir.join(n), b"%PDF").unwrap());
+    redact_to_file(&src, &out, &[Request { page: 0, rects: over_word(NAME), whole_lines: false }], false).unwrap();
+    let mut there: Vec<String> = std::fs::read_dir(&*dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    there.sort();
+    let mut wanted = vec![left[1].clone(), left[2].clone(), left[3].clone(), "a.pdf".into(), "b.pdf".into()];
+    wanted.sort();
+    assert_eq!(there, wanted);
+}
