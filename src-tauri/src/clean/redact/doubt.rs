@@ -270,6 +270,22 @@ fn a_refusal_is_a_sentence_without_the_words_of_a_program() {
 }
 
 #[test]
+fn a_list_of_pages_that_calls_itself_a_page_is_refused() {
+    let whole = page_of("BT /F1 12 Tf 72 700 Td (The Philby paper) Tj ET");
+    let read = |kind: Option<&str>| {
+        let mut doc = Document::load_mem(&whole).unwrap();
+        let root = doc.catalog().unwrap().get(b"Pages").unwrap().as_reference().unwrap();
+        let list = doc.get_dictionary_mut(root).unwrap();
+        list.remove(b"Type");
+        kind.into_iter().for_each(|k| list.set("Type", k));
+        let mut pdf = Vec::new();
+        doc.save_to(&mut pdf).unwrap();
+        super::gate::same_reading(&pdf, &Document::load_mem(&pdf).unwrap()).is_ok()
+    };
+    assert_eq!([Some("Pages"), None, Some("Page"), Some("Foo")].map(read), [true, true, false, false]);
+}
+
+#[test]
 fn the_notes_inside_a_jpeg_2000_picture_go() {
     let part = |kind: &str, data: &[u8]| [&(8 + data.len() as u32).to_be_bytes()[..], kind.as_bytes(), data].concat();
     let head = [part("jP  ", &[13, 10, 0x87, 10]), part("ftyp", b"jp2 \0\0\0\0jp2 ")].concat();

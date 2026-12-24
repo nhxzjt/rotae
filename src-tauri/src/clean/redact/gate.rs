@@ -66,7 +66,13 @@ pub fn quarter_turns(page: &PdfPage) -> i64 {
 
 fn leaves(doc: &Document) -> Option<Vec<ObjectId>> {
     fn walk(doc: &Document, id: ObjectId, above: &mut Vec<ObjectId>, out: &mut Vec<ObjectId>) -> Option<()> {
-        let Ok(kids) = doc.get_dictionary(id).ok()?.get(b"Kids") else {
+        let node = doc.get_dictionary(id).ok()?;
+        let kids = node.get(b"Kids").ok();
+        let fitting: &[u8] = if kids.is_some() { b"Pages" } else { b"Page" };
+        if node.get(b"Type").is_ok_and(|t| !doc.dereference(t).is_ok_and(|(_, t)| t.as_name().is_ok_and(|t| t == fitting))) {
+            return None;
+        }
+        let Some(kids) = kids else {
             out.push(id);
             return Some(());
         };
