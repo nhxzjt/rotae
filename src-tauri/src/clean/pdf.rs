@@ -4,6 +4,7 @@
 //! not removed: the content under them is not told apart from the rest yet.
 
 use super::photos::{self, Packed};
+use super::redact::text_under_shapes;
 use super::{f, limits, Options, Report};
 use anyhow::{bail, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
@@ -186,19 +187,22 @@ pub(super) fn is_local_path(u: &str) -> bool {
 #[derive(Default)]
 struct HiddenText {
     covered: usize,
+    unsure: usize,
     invisible: usize,
     large: usize,
 }
 
 fn hidden_text_pages(doc: &Document) -> HiddenText {
     let mut found = HiddenText::default();
+    let mut left = limits::OPERATIONS_IN_ALL;
     for (_, pid) in doc.get_pages() {
         let Some(bytes) = limits::page_content(doc, pid) else {
             found.large += 1;
             continue;
         };
-        let (mut shown, mut cov, mut inv, mut unseen) = (false, false, false, false);
+        let (mut shown, mut cov, mut inv, mut unseen, mut n) = (false, false, false, false, 0);
         limits::each_operator(&bytes, &mut |op, before| {
+            n += 1;
             match op {
                 b"Tr" => unseen = before == b"3",
                 b"Tj" | b"TJ" | b"'" | b"\"" if unseen => inv = true,
@@ -208,7 +212,15 @@ fn hidden_text_pages(doc: &Document) -> HiddenText {
             }
         });
         drop(bytes);
-        found.covered += cov as usize;
+        let mut look = || {
+            left = left.checked_sub(n).filter(|_| n <= limits::OPERATIONS_ON_A_PAGE)?;
+            text_under_shapes(doc, pid)
+        };
+        match cov.then(&mut look) {
+            Some(Some(true)) => found.covered += 1,
+            Some(None) => found.unsure += 1,
+            _ => {}
+        }
         found.invisible += inv as usize;
     }
     found
@@ -338,9 +350,12 @@ pub fn read(d: &[u8]) -> Result<Report> {
     if code > 0 {
         out.push(f("hidden", "Scripts and program launches", format!("{code} on form fields, links, annotations or pages (JavaScript, or a program that starts)"), true));
     }
-    let HiddenText { covered, invisible, large } = hidden_text_pages(&doc);
+    let HiddenText { covered, unsure, invisible, large } = hidden_text_pages(&doc);
     if covered > 0 {
-        out.push(f("hidden", "Text under drawn shapes", format!("{covered} page(s) draw a filled shape after text; the text under it can still be read (kept)"), false));
+        out.push(f("hidden", "Text under drawn shapes", format!("{covered} page(s) draw a filled shape over text; the text under it can still be read (kept)"), false));
+    }
+    if unsure > 0 {
+        out.push(f("hidden", "Text that may lie under drawn shapes", format!("{unsure} page(s) draw a filled shape after text whose place could not be worked out (kept)"), false));
     }
     if large > 0 {
         out.push(f("other", "Pages not looked into", format!("{large} page(s) are too large to look for hidden text"), false));

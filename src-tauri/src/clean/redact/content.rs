@@ -73,6 +73,7 @@ struct Gs {
     lw: f64,
     fill: Paint,
     stroke: Paint,
+    seen_through: bool,
 }
 
 #[derive(Default, Debug)]
@@ -122,6 +123,7 @@ pub struct Walker<'a> {
     solid: Vec<bool>,
     painted: std::collections::BTreeSet<(usize, usize)>,
     pub gone_pictures: Vec<Rect>,
+    under: Option<Under>,
     looked: Looked,
     reaches: HashMap<String, Reach>,
     /// Things that make the page worth a picture of its new self, not a failure of the layout.
@@ -158,6 +160,18 @@ struct Brush {
     strokes: bool,
     half: f64,
 }
+
+#[derive(Default)]
+struct Under {
+    texts: Vec<Rect>,
+    forms: Vec<Rect>,
+    found: bool,
+    unsure: bool,
+    steps: usize,
+}
+
+const UNDER_STEPS: usize = 100_000_000;
+const CURVE_PARTS: usize = 8;
 
 struct Piece {
     at: Rect,
@@ -421,6 +435,7 @@ impl<'a> Walker<'a> {
             solid: Vec::new(),
             painted: Default::default(),
             gone_pictures: Vec::new(),
+            under: None,
             looked: Looked::default(),
             reaches: HashMap::new(),
             soft: Vec::new(),
@@ -438,6 +453,40 @@ impl<'a> Walker<'a> {
         bare.chain(self.plan.lines.iter().map(|l| super::pixels::Spot { rect: l.place(), over_text: true, covered: l.covered() })).collect()
     }
 
+    pub fn look_under_shapes(&mut self, ops: Vec<Operation>, res: &Dictionary) -> Result<Option<bool>, Unsure> {
+        self.under = Some(Under::default());
+        self.collect = true;
+        self.walk(ops, res, ID)?;
+        let u = self.under.take().unwrap_or_default();
+        Ok(if u.found { Some(true) } else { (!u.unsure).then_some(false) })
+    }
+
+    fn shape_over_text(&mut self, path: &[Operation], even_odd: bool, gs: &Gs) {
+        let Some(mut u) = self.under.take().filter(|_| !gs.seen_through) else { return };
+        let rings = rings_of(path, &gs.ctm);
+        let corners: usize = rings.iter().map(Vec::len).sum();
+        let open = self.open(&gs.clips);
+        let b = rings.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p.0), r[1].min(p.1), r[2].max(p.0), r[3].max(p.1)]);
+        let b = [b[0].max(open[0]), b[1].max(open[1]), b[2].min(open[2]), b[3].min(open[3])];
+        u.steps += u.texts.len() + u.forms.len();
+        u.unsure |= u.forms.iter().any(|f| over(f, &b));
+        for (o, _) in self.objs.iter().zip(&u.texts).filter(|(_, t)| meets(t, std::slice::from_ref(&b))) {
+            u.steps += o.len();
+            for g in o.iter().filter(|g| !g.blank && g.st.tr != 3) {
+                let (x, y) = ((g.ab[0] + g.ab[2]) / 2.0, (g.ab[1] + g.ab[3]) / 2.0);
+                if x > b[0] && x < b[2] && y > b[1] && y < b[3] {
+                    u.steps += corners;
+                    u.found |= holds_point(&rings, even_odd, x, y);
+                }
+            }
+            if u.found || u.steps > UNDER_STEPS {
+                break;
+            }
+        }
+        u.unsure |= u.steps > UNDER_STEPS;
+        self.under = Some(u);
+    }
+
     fn open(&self, clips: &[usize]) -> Rect {
         let rects = clips.iter().filter_map(|c| self.clip_rects.get(*c).copied().flatten());
         rects.fold(self.page, |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])])
@@ -447,7 +496,7 @@ impl<'a> Walker<'a> {
         match op.operator.as_str() {
             "scn" | "SCN" => {
                 let (paint, rich) = self.looked.colour(self.doc, res, op, 0)?;
-                if rich {
+                if rich && !self.boxes.is_empty() {
                     return unsure("a pattern with text or a picture in it");
                 }
                 if op.operator == "scn" {
@@ -459,8 +508,12 @@ impl<'a> Walker<'a> {
             "g" | "rg" | "k" | "cs" | "sc" => gs.fill = Paint::Plain,
             "G" | "RG" | "K" | "CS" | "SC" => gs.stroke = Paint::Plain,
             "gs" => {
+                if let Some(v) = super::deep::seen_through(self.doc, res, op) {
+                    gs.seen_through = v;
+                }
                 if let Some((found, group)) = self.looked.state(self.doc, res, op, 0)? {
-                    if found.rich() {
+                    gs.seen_through = true;
+                    if found.rich() && !self.boxes.is_empty() {
                         return unsure("a mask with text or a picture in it");
                     }
                     if meets(&self.do_bounds(&gs.ctm, Some(group)), self.boxes) {
@@ -474,6 +527,9 @@ impl<'a> Walker<'a> {
     }
 
     fn letter_reaches_a_box(&mut self, res: &Dictionary, name: &[u8], code: u32, m: &Mat, gs: &Gs, ab: &Rect) -> bool {
+        if self.boxes.is_empty() {
+            return false;
+        }
         let key = self.font_key(res, name);
         if !self.reaches.contains_key(&key) {
             let r = self.dict_in(res, b"Font").and_then(|fd| fd.get(name).ok()).and_then(|o| super::lists::dict_of(self.doc, o)).map(|d| super::deep::glyph_reach(self.doc, d));
@@ -624,7 +680,22 @@ impl<'a> Walker<'a> {
 
     fn walk(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
-        let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0, clips: Vec::new(), lw: 1.0, fill: Paint::Plain, stroke: Paint::Plain };
+        let mut gs = Gs {
+            ctm,
+            font: None,
+            fs: 0.0,
+            tc: 0.0,
+            tw: 0.0,
+            th: 1.0,
+            rise: 0.0,
+            tr: 0,
+            tl: 0.0,
+            clips: Vec::new(),
+            lw: 1.0,
+            fill: Paint::Plain,
+            stroke: Paint::Plain,
+            seen_through: false,
+        };
         let mut stack: Vec<Gs> = Vec::new();
         let mut pend: Vec<Operation> = Vec::new();
         let mut clip = false;
@@ -675,8 +746,12 @@ impl<'a> Walker<'a> {
                         return unsure("a pattern under a box");
                     }
                     let b = self.do_bounds(&gs.ctm, x);
+                    let words = !image && self.under.is_some() && target.is_some_and(|t| self.looked.inside(self.doc, t, 0).is_ok_and(|f| f.text));
                     if self.collect {
                         self.seen(&gs.clips, &b);
+                        if words {
+                            self.under.iter_mut().for_each(|u| u.forms.push(b));
+                        }
                     } else {
                         if image && matches!(self.fate(&b, None)?, Fate::Goes) {
                             self.gone_pictures.push(b);
@@ -742,6 +817,9 @@ impl<'a> Walker<'a> {
                                 return unsure("a pattern under a box");
                             }
                         }
+                    }
+                    if paints && self.under.is_some() && !matches!(op.operator.as_str(), "S" | "s") {
+                        self.shape_over_text(&p, op.operator.ends_with('*'), &gs);
                     }
                     let mut clip_id = None;
                     let mut p = p;
@@ -1248,7 +1326,7 @@ impl<'a> Walker<'a> {
         };
         let b = bounds_of(&mul(&m, ctm), bb[0].min(bb[2]), bb[1].min(bb[3]), bb[0].max(bb[2]), bb[1].max(bb[3]));
         let found = self.looked.inside(self.doc, target, 0)?;
-        if found.aside {
+        if found.aside && !self.boxes.is_empty() {
             return unsure("a pattern or a mask with text or a picture inside a form");
         }
         if meets(&b, self.boxes) {
@@ -1318,6 +1396,9 @@ impl<'a> Walker<'a> {
         let entry = gs.clone();
         let (ev, gl) = self.simulate(obj, res, gs)?;
         if self.collect {
+            if let Some(u) = &mut self.under {
+                u.texts.push(gl.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, g| [r[0].min(g.ab[0]), r[1].min(g.ab[1]), r[2].max(g.ab[2]), r[3].max(g.ab[3])]));
+            }
             self.objs.push(gl);
             return Ok(());
         }
@@ -1671,6 +1752,62 @@ pub(super) fn covers_enough(a: &Rect, b: &Rect) -> bool {
     let (wa, ha) = (a[2] - a[0], a[3] - a[1]);
     let x_ok = if wa < 1e-6 { a[0] >= b[0] && a[0] <= b[2] } else { ox > 0.1 * wa };
     x_ok && oy > 0.2 * ha.max(1e-9)
+}
+
+fn rings_of(path: &[Operation], ctm: &Mat) -> Vec<Vec<(f64, f64)>> {
+    let place = |x: f64, y: f64| (ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]);
+    let mut out: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut at = (0.0, 0.0);
+    for op in path {
+        let v: Vec<f64> = op.operands.iter().filter_map(num).collect();
+        let curve = match (op.operator.as_str(), v.as_slice()) {
+            ("re", &[x, y, w, h]) => {
+                out.push([(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|p| place(p.0, p.1)).to_vec());
+                at = (x, y);
+                None
+            }
+            ("m", &[x, y]) => {
+                out.push(vec![place(x, y)]);
+                at = (x, y);
+                None
+            }
+            ("l", &[x, y]) => Some([at, (x, y), (x, y)]),
+            ("c", &[a, b, c, d, x, y]) => Some([(a, b), (c, d), (x, y)]),
+            ("v", &[c, d, x, y]) => Some([at, (c, d), (x, y)]),
+            ("y", &[a, b, x, y]) => Some([(a, b), (x, y), (x, y)]),
+            _ => None,
+        };
+        let Some([p1, p2, p3]) = curve else { continue };
+        if out.is_empty() {
+            out.push(vec![place(at.0, at.1)]);
+        }
+        let parts = if op.operator == "l" { 1 } else { CURVE_PARTS };
+        for k in 1..=parts {
+            let t = k as f64 / parts as f64;
+            let mix = |a: f64, b: f64, c: f64, d: f64| (1.0 - t).powi(3) * a + 3.0 * (1.0 - t).powi(2) * t * b + 3.0 * (1.0 - t) * t * t * c + t.powi(3) * d;
+            let p = place(mix(at.0, p1.0, p2.0, p3.0), mix(at.1, p1.1, p2.1, p3.1));
+            out.iter_mut().last().into_iter().for_each(|r| r.push(p));
+        }
+        at = p3;
+    }
+    out
+}
+
+fn holds_point(rings: &[Vec<(f64, f64)>], even_odd: bool, x: f64, y: f64) -> bool {
+    let mut turns = 0i64;
+    for r in rings {
+        for (k, a) in r.iter().enumerate() {
+            let b = r[(k + 1) % r.len()];
+            if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+                turns += if b.1 > a.1 { 1 } else { -1 };
+            }
+        }
+    }
+    if even_odd {
+        turns % 2 != 0
+    } else {
+        turns != 0
+    }
 }
 
 fn over(a: &Rect, b: &Rect) -> bool {

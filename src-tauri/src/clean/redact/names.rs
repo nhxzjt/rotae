@@ -1,7 +1,8 @@
 use super::beside::{try_whole_way, whole_way, Maker, NAME};
 use super::tests::{frac, raw_has};
 use super::*;
-use crate::clean::CoverPage;
+use crate::clean::{clean, CoverPage, Options};
+use crate::testdir::TestDir;
 use lopdf::dictionary;
 
 const LINE: &str = "BT /F1 12 Tf 72 700 Td (Zanzibarov) Tj ET";
@@ -97,4 +98,42 @@ fn a_page_without_its_type_is_trimmed_like_the_others() {
         }
         Err(e) => assert!(format!("{e:#}").contains("page"), "{e:#}"),
     }
+}
+
+fn warns(pdf: &[u8], name: &str) -> bool {
+    let d = TestDir::new(&format!("warns-{name}"));
+    let p = d.join("a.pdf");
+    std::fs::write(&p, pdf).unwrap();
+    let done = clean(&p, &Options::default()).unwrap();
+    let has = |r: &crate::clean::Report| r.findings.iter().any(|x| x.label == "Text under drawn shapes");
+    assert_eq!(has(&done.before), has(&done.after), "{name}");
+    has(&done.before)
+}
+
+#[test]
+fn a_covered_copy_is_not_said_to_hold_text_under_its_covers() {
+    let mut m = Maker::new();
+    m.page(LINE, Dictionary::new());
+    let src = m.save(Dictionary::new());
+    for (name, b) in [("word", boxed()), ("empty", vec![frac(300.0, 300.0, 400.0, 340.0)])] {
+        let o = whole_way(&format!("said-{name}"), &src, b);
+        assert!(o.is_text());
+        assert!(!o.done.after.findings.iter().any(|x| x.label == "Text under drawn shapes"), "{name}: {:?}", o.done.after.findings.iter().map(|x| &x.detail).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn text_that_lies_under_a_shape_is_still_named() {
+    let page = |content: &str, res: Dictionary| {
+        let mut m = Maker::new();
+        m.page(content, res);
+        m.save(Dictionary::new())
+    };
+    let half = || dictionary! {"ExtGState" => dictionary! {"G1" => dictionary! {"Type" => "ExtGState", "ca" => 0.4}}};
+    assert!(warns(&page(&format!("{LINE} 0 g 70 696 70 16 re f"), Dictionary::new()), "bar"));
+    assert!(warns(&page(&format!("{LINE} 1 g 60 690 m 160 690 l 160 716 l 60 716 l f"), Dictionary::new()), "white"));
+    assert!(!warns(&page(&format!("{LINE} 0 g 70 600 70 16 re f"), Dictionary::new()), "below"));
+    assert!(!warns(&page(&format!("{LINE} 0 g 60 690 300 1 re 60 716 300 1 re 60 690 1 26 re 359 690 1 26 re f"), Dictionary::new()), "frame"));
+    assert!(!warns(&page(&format!("{LINE} q 1 1 0 rg /G1 gs 70 696 70 16 re f Q"), half()), "marker"));
+    assert!(!warns(&page(&format!("0 g 70 696 70 16 re f 1 g {LINE}"), Dictionary::new()), "header"));
 }

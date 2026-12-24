@@ -24,6 +24,7 @@ mod layout;
 mod lists;
 #[cfg(test)]
 mod names;
+mod over;
 #[cfg(test)]
 mod parts;
 #[cfg(test)]
@@ -42,6 +43,7 @@ mod type1;
 mod wordlike;
 
 pub use find::elsewhere;
+pub use over::text_under_shapes;
 
 use anyhow::{anyhow, bail, Result};
 use content::{Mat, Rect, Walker, ID};

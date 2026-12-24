@@ -167,6 +167,17 @@ impl Looked {
     }
 }
 
+pub fn seen_through(doc: &Document, res: &Dictionary, op: &Operation) -> Option<bool> {
+    let g = entry(doc, res, b"ExtGState", first_name(op)).and_then(|o| dict_of(doc, o))?;
+    let value = |k: &[u8]| g.get(k).ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o);
+    let faint = value(b"ca").map(|v| num(v).is_none_or(|v| v < 1.0));
+    let mixed = value(b"BM").map(|v| !matches!(v, Object::Name(n) if n == b"Normal" || n == b"Compatible"));
+    match (faint, mixed) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(false) || b.unwrap_or(false)),
+    }
+}
+
 pub type Reach = BTreeMap<u32, Option<Rect>>;
 
 pub fn glyph_reach(doc: &Document, font: &Dictionary) -> Reach {
