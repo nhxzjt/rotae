@@ -7,6 +7,7 @@ use std::ops::Range;
 
 const MOST: usize = 500;
 const TRIM: f64 = 0.06;
+const SHEET: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
 const UNKNOWN_SHARE: usize = 5;
 const SLOW: &str = "the search took longer than Clean allows";
 const STOPPED: &str = "the search was stopped, because the areas changed";
@@ -121,7 +122,8 @@ pub fn elsewhere(d: &[u8], asked: &[CoverPage], name: &str, search: &Search) -> 
     search.check()?;
     out.in_name = covered.in_text(name).map(str::to_string);
     out.words = covered.labels.clone();
-    let pdf = gate::open(&flat)?;
+    let (pdf, source) = (gate::open(&flat)?, gate::open(d)?);
+    let has_fields = source.form().is_some();
     out.pages = pdf.pages().len() as usize;
     let mut again = Again::of(&base, &boxes);
     let nothing = Vec::new();
@@ -139,9 +141,19 @@ pub fn elsewhere(d: &[u8], asked: &[CoverPage], name: &str, search: &Search) -> 
         let mut here: Vec<[f64; 4]> = Vec::new();
         for p in covered.places(&read, true) {
             if !read.is_all_under(&p.at, own) {
-                let lines = lines_of(&read, &p.at);
-                here.extend(&lines);
-                out.add(&p.label, false, index, lines);
+                let lines: Vec<[f64; 4]> = lines_of(&read, &p.at).into_iter().filter(|r| again::meet(r, &SHEET)).collect();
+                if !lines.is_empty() {
+                    here.extend(&lines);
+                    out.add(&p.label, false, index, lines);
+                }
+            }
+        }
+        let fields = if has_fields { words::typed(&gate::page_of(&source, index)?)? } else { Vec::new() };
+        for (cell, value) in fields.iter().filter(|(_, v)| !v.is_all_under(&(0..v.letters.len()), own)) {
+            let field = [cell[0], cell[1], cell[2] - cell[0], cell[3] - cell[1]];
+            if let Some(p) = covered.places(value, true).first().filter(|_| again::meet(&field, &SHEET) && !here.iter().any(|h| again::meet(&field, h))) {
+                here.push(field);
+                out.add(&p.label, false, index, vec![field]);
             }
         }
         let same: Vec<[f64; 4]> = again.on(&base, index, own).into_iter().filter(|r| !here.iter().any(|h| again::meet(r, h))).collect();

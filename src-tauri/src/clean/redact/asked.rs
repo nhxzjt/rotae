@@ -394,3 +394,40 @@ fn a_page_that_shares_something_is_named_as_one_to_look_at() {
     let said = told(&cover(&m.save(Dictionary::new()), over_word(NAME)));
     assert!(!said.contains("may still be seen") && !said.contains("other pages"), "{said}");
 }
+
+#[test]
+fn halves_of_a_word_that_are_read_apart_are_put_together() {
+    let columns = "BT /F1 12 Tf 72 500 Td (Then Zanzi-) Tj 200 0 Td (another column) Tj -200 -14 Td (barov went home) Tj ET";
+    assert_eq!(offered(&say(NAME), over_word(NAME), columns), one(NAME, 2));
+    assert_eq!(second_looks(NAME, columns), Text);
+    assert_eq!(second_looks(NAME, &columns.replace("72 500 Td", "-500 500 Td")), Picture);
+    let apart = columns.replace("barov", "bar");
+    assert_eq!(offered(&say(NAME), over_word(NAME), &apart), []);
+    assert_eq!(second_looks(NAME, &apart.replace("72 500 Td", "-500 500 Td")), Text);
+}
+
+#[test]
+fn a_place_off_the_page_is_not_offered_but_its_page_becomes_a_picture() {
+    let off = format!("BT /F1 12 Tf -300 500 Td ({NAME}) Tj ET");
+    assert_eq!(offered(&say(NAME), over_word(NAME), &off), []);
+    assert_eq!(second_looks(NAME, &off), Picture);
+}
+
+#[test]
+fn a_field_without_a_look_is_read_by_its_value() {
+    let mut m = Maker::new();
+    let mut fields = Vec::new();
+    for low in [600, 500] {
+        let page = m.page(OTHER, Dictionary::new());
+        let field = m.add(dictionary! {"Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "T" => Object::string_literal(format!("n{low}")), "V" => Object::string_literal(format!("Helen {NAME}")), "Rect" => four([72, low, 372, low + 22]), "F" => 4, "DA" => Object::string_literal("/F1 12 Tf 0 g")});
+        m.doc.get_dictionary_mut(page).unwrap().set("Annots", vec![Object::Reference(field)]);
+        fields.push(Object::Reference(field));
+    }
+    m.page(&line(&format!("The applicant Helen {NAME} agrees")), Dictionary::new());
+    let font = m.font;
+    let form =
+        dictionary! {"Fields" => fields, "NeedAppearances" => true, "DA" => Object::string_literal("/F1 12 Tf 0 g"), "DR" => dictionary! {"Font" => dictionary! {"F1" => font}}};
+    let found = wanted(&m.save(dictionary! {"AcroForm" => form}), box_between(72.0, 600.0, 372.0, 622.0));
+    assert_eq!(found.words, ["Helen", NAME]);
+    assert_eq!(found.groups.iter().flat_map(|g| &g.places).map(|p| (p.page, p.rects.len())).collect::<Vec<_>>(), [(1, 1), (2, 1)], "{found:?}");
+}

@@ -119,7 +119,7 @@ pub fn pages(base: &Document, flat: &[u8], wanted: &Wanted, pass: impl Fn(usize)
     for index in (0..pdf.pages().len() as usize).filter(|i| !pass(*i)) {
         clock.check()?;
         let read = words::read(&gate::page_of(&pdf, index)?)?;
-        let at: BTreeSet<usize> = wanted.covered.places(&read, false).into_iter().flat_map(|p| p.at).collect();
+        let at: BTreeSet<usize> = wanted.covered.places(&read, false).into_iter().flat_map(|p| p.at).map(|k| read.original(k)).collect();
         if is_crossed(&read.letters, &at, clock)? {
             out.insert(index);
         } else if !at.is_empty() {

@@ -13,6 +13,9 @@ const LONG: usize = 8;
 const SHORT_ENDING: usize = 2;
 const LABEL: usize = 60;
 const TONES: [char; 5] = ['\u{300}', '\u{301}', '\u{303}', '\u{309}', '\u{323}'];
+const LINE_BELOW: f64 = 1.5;
+const MOST_LOOSE: usize = 20_000;
+const MOST_HALVES: usize = 8;
 const HYPHENS: [char; 5] = ['-', '\u{2010}', '\u{2011}', '\u{2}', '\u{FFFE}'];
 const UNSEEN: [char; 6] = ['\u{AD}', '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'];
 const IN_NUMBERS: [char; 7] = ['.', ',', '\'', '\u{2019}', '-', '/', '\u{2011}'];
@@ -29,6 +32,7 @@ struct Key {
     tones: String,
 }
 
+#[derive(Clone, Copy)]
 pub struct Letter {
     pub sign: char,
     tone: Option<char>,
@@ -54,6 +58,7 @@ pub struct Reading {
     tokens: Vec<Token>,
     own: usize,
     text: Vec<char>,
+    twins: Vec<usize>,
 }
 
 fn is_letter(c: char) -> bool {
@@ -115,6 +120,11 @@ impl Gap {
         hyphen && self.signs.iter().all(blank) && (self.line || lower || *first == '\u{2}' || *first == '\u{FFFE}')
     }
 
+    fn may_be_broken(&self) -> bool {
+        let hyphen = self.soft || self.signs.first().is_some_and(|c| HYPHENS.contains(c));
+        hyphen && self.signs.iter().all(|c| c.is_whitespace() || c.is_control() || HYPHENS.contains(c))
+    }
+
     fn ends_a_sentence(&self) -> bool {
         self.signs
             .iter()
@@ -129,6 +139,8 @@ struct Reader {
     out: Reading,
     gap: Gap,
     broken: Vec<usize>,
+    loose: Vec<usize>,
+    starts: Vec<usize>,
 }
 
 impl Reader {
@@ -162,8 +174,14 @@ impl Reader {
         if goes_on {
             self.out.tokens.last_mut().into_iter().for_each(|t| t.at.end = at + 1);
         } else {
-            if before.is_some_and(|p| !is_running(p.sign)) && !running && self.gap.is_broken(lower) {
-                self.broken.push(self.out.tokens.len());
+            let (token, after_word) = (self.out.tokens.len(), before.is_some_and(|p| !is_running(p.sign)));
+            if after_word && !running && self.gap.is_broken(lower) {
+                self.broken.push(token);
+            } else if after_word && self.gap.may_be_broken() {
+                self.loose.push(token - 1);
+            }
+            if !running && (before.is_none() || self.gap.line || lower) {
+                self.starts.push(token);
             }
             let opens = before.is_none() || self.gap.ends_a_sentence() && !self.is_title();
             self.out.tokens.push(Token { at: at..at + 1, running, opens, joined: false });
@@ -181,7 +199,46 @@ impl Reader {
             .collect();
         self.out.own = self.out.tokens.len();
         self.out.tokens.extend(joined);
+        if self.gap.may_be_broken() && self.out.letters.last().is_some_and(|l| !is_running(l.sign)) {
+            self.loose.push(self.out.own - 1);
+        }
+        for (a, b) in self.halves() {
+            self.out.put_together(a, b);
+        }
         self.out
+    }
+
+    fn halves(&self) -> Vec<(usize, usize)> {
+        let cell = |k: usize| self.out.letters[k].cell;
+        let mut starts: Vec<(Rect, usize)> = self.starts.iter().map(|t| (cell(self.out.tokens[*t].at.start), *t)).collect();
+        starts.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+        let mut out = Vec::new();
+        for t in self.loose.iter().take(MOST_LOOSE) {
+            let end = cell(self.out.tokens[*t].at.end - 1);
+            let (middle, lowest) = ((end[1] + end[3]) / 2.0, end[3] + LINE_BELOW * (end[3] - end[1]));
+            let below = &starts[starts.partition_point(|s| s.0[1] <= middle)..];
+            out.extend(below.iter().take_while(|s| s.0[1] < lowest).filter(|s| s.0[0] <= end[2]).take(MOST_HALVES).map(|s| (*t, s.1)));
+        }
+        out
+    }
+
+    fn sign(&mut self, sign: char, cell: Option<Rect>, ink: Option<Rect>, painted: bool) {
+        let raw = self.out.text.len();
+        self.out.text.push(sign);
+        let Some(cell) = cell.filter(|_| is_letter(sign) || is_combining_mark(sign)) else {
+            self.between(sign);
+            return;
+        };
+        for s in signs_of(sign) {
+            let last = self.out.letters.last_mut().filter(|_| is_combining_mark(s) && self.gap.signs.iter().all(|c| c.is_whitespace()));
+            if last.is_some_and(|l| add_mark(&mut l.sign, &mut l.tone, s)) {
+                self.gap = Gap::default();
+            } else if is_letter(s) || is_combining_mark(s) {
+                self.letter(Letter { sign: s, tone: None, capital: !sign.is_lowercase() && !sign.is_numeric(), cell, ink, painted, raw });
+            } else {
+                self.between(s);
+            }
+        }
     }
 }
 
@@ -193,27 +250,30 @@ pub fn read(page: &PdfPage) -> Result<Reading> {
     r.out.size = (page.width().value as f64, page.height().value as f64);
     for c in text.chars().iter() {
         let sign = c.unicode_char().unwrap_or('\0');
-        let raw = r.out.text.len();
-        r.out.text.push(sign);
         r.out.unknown += (sign == '\0' || sign == '\u{FFFD}' || has_no_meaning(&c) && !c.is_generated().unwrap_or(false)) as usize;
-        let Some(cell) = c.loose_bounds().ok().filter(|_| is_letter(sign) || is_combining_mark(sign)).map(place) else {
-            r.between(sign);
-            continue;
-        };
-        let ink = c.tight_bounds().ok().map(place);
-        let painted = !matches!(c.render_mode(), Ok(PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping));
-        for s in signs_of(sign) {
-            let last = r.out.letters.last_mut().filter(|_| is_combining_mark(s) && r.gap.signs.iter().all(|c| c.is_whitespace()));
-            if last.is_some_and(|l| add_mark(&mut l.sign, &mut l.tone, s)) {
-                r.gap = Gap::default();
-            } else if is_letter(s) || is_combining_mark(s) {
-                r.letter(Letter { sign: s, tone: None, capital: !sign.is_lowercase() && !sign.is_numeric(), cell, ink, painted, raw });
-            } else {
-                r.between(s);
-            }
-        }
+        let known = is_letter(sign) || is_combining_mark(sign);
+        let cell = c.loose_bounds().ok().filter(|_| known).map(place);
+        let ink = c.tight_bounds().ok().filter(|_| known).map(place);
+        let painted = !known || !matches!(c.render_mode(), Ok(PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping));
+        r.sign(sign, cell, ink, painted);
     }
     Ok(r.done())
+}
+
+pub fn typed(page: &PdfPage) -> Result<Vec<(Rect, Reading)>> {
+    let to_shown = gate::shown_place(page)?;
+    let size = (page.width().value as f64, page.height().value as f64);
+    let value = |f: &PdfFormField| f.as_text_field().and_then(|t| t.value()).or_else(|| f.as_combo_box_field().and_then(|c| c.value()));
+    let mut out = Vec::new();
+    for a in page.annotations().iter().filter(|a| !a.is_hidden()) {
+        let Some((text, b)) = a.as_form_field().and_then(value).zip(a.bounds().ok()) else { continue };
+        let cell = bounds_of(&to_shown, b.left().value as f64, b.bottom().value as f64, b.right().value as f64, b.top().value as f64);
+        let mut r = Reader::default();
+        r.out.size = size;
+        text.chars().for_each(|c| r.sign(c, Some(cell), None, true));
+        out.push((cell, r.done()));
+    }
+    Ok(out)
 }
 
 fn has_no_meaning(c: &PdfPageTextChar) -> bool {
@@ -221,6 +281,31 @@ fn has_no_meaning(c: &PdfPageTextChar) -> bool {
 }
 
 impl Reading {
+    fn put_together(&mut self, a: usize, b: usize) {
+        let from = self.letters.len();
+        for t in [a, b] {
+            let at = self.tokens[t].at.clone();
+            let (first, last) = (self.letters[at.start].raw, self.letters[at.end - 1].raw);
+            let marks = self.text[last + 1..].iter().take_while(|c| is_combining_mark(**c)).count();
+            let to = self.text.len();
+            self.text.extend_from_within(first..=last + marks);
+            self.text.extend(['-', '\n']);
+            for k in at {
+                self.letters.push(Letter { raw: to + self.letters[k].raw - first, ..self.letters[k] });
+                self.twins.push(k);
+            }
+        }
+        self.tokens.push(Token { at: from..self.letters.len(), running: false, opens: self.tokens[a].opens, joined: true });
+    }
+
+    fn once(&self) -> usize {
+        self.letters.len() - self.twins.len()
+    }
+
+    pub fn original(&self, k: usize) -> usize {
+        k.checked_sub(self.once()).map_or(k, |t| self.twins[t])
+    }
+
     fn key(&self, at: &Range<usize>) -> Key {
         joined_key(self.letters[at.clone()].iter().map(|l| (l.sign, l.tone)))
     }
@@ -283,7 +368,9 @@ pub fn covered(pdfs: &[&[u8]], boxes: &BTreeMap<usize, Vec<[f64; 4]>>) -> Result
     for pdf in pdfs {
         let doc = gate::open(pdf)?;
         for (index, rects) in boxes.iter().filter(|(_, r)| !r.is_empty()) {
-            out.take(&read(&gate::page_of(&doc, *index)?)?, rects);
+            let page = gate::page_of(&doc, *index)?;
+            out.take(&read(&page)?, rects);
+            typed(&page)?.iter().for_each(|(_, r)| out.take(r, rects));
         }
     }
     Ok(out)
@@ -447,6 +534,9 @@ impl Covered {
         for (base, s) in self.parts.iter().filter(|(b, _)| !b.is_empty()) {
             for (from, found) in text.match_indices(base.as_str()) {
                 let at = starts[from]..starts[from + found.len() - 1] + 1;
+                if at.start < r.once() && at.end > r.once() {
+                    continue;
+                }
                 if !only_offered {
                     out.push(Place { at, label: s.label.clone() });
                 } else if let Some(at) = whole_place(r, at) {
@@ -483,7 +573,7 @@ fn runs(under: &[bool], at: &Range<usize>) -> Vec<Range<usize>> {
 }
 
 fn whole_place(r: &Reading, at: Range<usize>) -> Option<Range<usize>> {
-    if r.letters[at.clone()].iter().all(|l| is_running(l.sign)) {
+    if at.start >= r.once() || r.letters[at.clone()].iter().all(|l| is_running(l.sign)) {
         return Some(at);
     }
     let own = &r.tokens[..r.own];
