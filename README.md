@@ -11,7 +11,7 @@ kind of file: convert, compress, crop, sign, transcribe, check, share. Everythin
 
 *Rotae* is Latin for wheels.
 
-[**Download for Windows**](https://github.com/nhaajtt/rotae/releases/latest) ·
+[**Download for Windows**](https://github.com/nhxzjt/rotae/releases/latest) ·
 [**Install on Mac**](#mac) ·
 [Website](https://rotae.nhaajt.com) ·
 [Watch the 40-second film](docs/media/intro.mp4) ·
@@ -91,7 +91,7 @@ Paste it into PowerShell (5.1 or 7). That one command installs the app with ever
 other add-ons, about 730 MB the first time, each checked before it is used), puts an icon on the desktop and the command
 `rotae` on your PATH. Run it again to update.
 
-No admin rights needed. The app on its own is in [Releases](https://github.com/nhaajtt/rotae/releases/latest), for machines
+No admin rights needed. The app on its own is in [Releases](https://github.com/nhxzjt/rotae/releases/latest), for machines
 that can't run the command; opened from a browser, Windows asks about it first, because it has no paid signing certificate.
 
 Requires Windows 10 or 11 (64-bit).
@@ -123,7 +123,7 @@ curl -fsSL https://rotae.nhaajt.com/install.sh | sh
 Picks the package that fits (`.deb` for Ubuntu, Debian and Kali, `.rpm` for Fedora, AppImage
 anywhere else), checks its SHA-256 against the one GitHub publishes, and installs it with every
 add-on (about 490 MB the first time). Run it again to update. Packages are
-also on [Releases](https://github.com/nhaajtt/rotae/releases/latest). x86-64, X11 or Wayland.
+also on [Releases](https://github.com/nhxzjt/rotae/releases/latest). x86-64, X11 or Wayland.
 
 - **Drag a file to the glowing strip** at the right edge of the screen: it opens into the wheel.
   The edge can be changed in Settings.
@@ -156,7 +156,7 @@ computer (Kali has most of them; `install.sh --pentest` adds the rest on apt sys
 Requirements: [Rust](https://rustup.rs) (stable, MSVC), [Node.js](https://nodejs.org) 20+, Visual Studio Build Tools (C++).
 
 ```powershell
-git clone https://github.com/nhaajtt/rotae
+git clone https://github.com/nhxzjt/rotae
 cd rotae
 npm install
 ./scripts/fetch-pdfium.ps1      # puts pdfium.dll in src-tauri/resources/bin
@@ -245,7 +245,7 @@ Built with [Tauri 2](https://tauri.app), Rust and plain JavaScript.
 với các thao tác hợp với loại file đó (chuyển định dạng, nén, cắt, ký PDF, tạo phụ đề, kiểm tra file giả đuôi, gửi sang điện thoại…).
 Thả vào ô nào là làm việc đó, file mới nằm cạnh file gốc. Mọi thứ chạy trên máy, không tải file lên đâu cả trừ khi bạn chọn.
 
-Tải bản cài ở mục [Releases](https://github.com/nhaajtt/rotae/releases/latest). Nếu Windows cảnh báo, chọn **More info → Run anyway**.
+Tải bản cài ở mục [Releases](https://github.com/nhxzjt/rotae/releases/latest). Nếu Windows cảnh báo, chọn **More info → Run anyway**.
 Giao diện có tiếng Việt (Cài đặt › Ngôn ngữ).
 
 </details>

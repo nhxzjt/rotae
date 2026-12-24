@@ -19,7 +19,7 @@
 
 set -eu
 
-REPO="nhaajtt/rotae"
+REPO="nhxzjt/rotae"
 # Apple Team ID of the Developer ID certificate that signs the Mac app. Once it is set, only an app
 # signed by that team and accepted by Gatekeeper gets installed; while empty (ad-hoc builds) the
 # app is installed with Gatekeeper's quarantine left in place, so macOS still asks before it runs.

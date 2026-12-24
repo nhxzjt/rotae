@@ -12,7 +12,7 @@
 & {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
-  $repo = 'nhaajtt/rotae'
+  $repo = 'nhxzjt/rotae'
   $file = $null
 
   try {
