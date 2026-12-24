@@ -348,7 +348,7 @@ fn the_same_dots_packed_again_tie_a_page_wherever_they_stand() {
         }),
         ("stamp", &|m, p| {
             let b = m.add(again());
-            let f = form_of(m, "q 612 0 0 792 0 0 cm /X Do Q", xobject(b));
+            let f = form_of(m, "q 612 0 0 792 0 0 cm /B Do Q", dictionary! {"XObject" => dictionary! {"B" => b}});
             let a = m.add(dictionary! {"Type" => "Annot", "Subtype" => "Stamp", "Rect" => four([300, 500, 540, 580]), "F" => 4, "AP" => dictionary! {"N" => f}});
             m.doc.get_dictionary_mut(p).unwrap().set("Annots", vec![a.into()]);
         }),

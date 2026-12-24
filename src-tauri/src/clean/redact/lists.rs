@@ -277,46 +277,65 @@ pub fn holders(doc: &Document, dark: &BTreeSet<usize>) -> Vec<Holder> {
     out
 }
 
-fn refs(o: &Object, skip: &[&[u8]], out: &mut Vec<ObjectId>) {
+fn refs(o: &Object, out: &mut Vec<ObjectId>) {
     match o {
         Object::Reference(r) => out.push(*r),
-        Object::Array(a) => a.iter().for_each(|x| refs(x, skip, out)),
-        Object::Dictionary(d) => d.iter().filter(|(k, _)| !skip.contains(&k.as_slice())).for_each(|(_, v)| refs(v, skip, out)),
-        Object::Stream(s) => s.dict.iter().filter(|(k, _)| !skip.contains(&k.as_slice())).for_each(|(_, v)| refs(v, skip, out)),
+        Object::Array(a) => a.iter().for_each(|x| refs(x, out)),
+        Object::Dictionary(d) => d.iter().for_each(|(_, v)| refs(v, out)),
+        Object::Stream(s) => s.dict.iter().for_each(|(_, v)| refs(v, out)),
         _ => {}
     }
 }
 
 /// Every object that one object leads to, itself included, without the ways that lead to other pages.
 pub fn reach_of(doc: &Document, from: &Object) -> BTreeSet<ObjectId> {
-    let mut r = Vec::new();
-    refs(from, &[], &mut r);
-    r.into_iter().flat_map(|id| reach(doc, id)).collect()
+    let mut first = Vec::new();
+    refs_here(from, false, &mut first);
+    reach_from(doc, first)
 }
 
 /// Every object that an object leads to, itself included, apart from what belongs to other places.
 pub fn reach(doc: &Document, from: ObjectId) -> BTreeSet<ObjectId> {
-    const ELSEWHERE: [&[u8]; 11] = [b"Parent", b"P", b"Popup", b"IRT", b"Dest", b"A", b"AA", b"B", b"StructParent", b"StructParents", b"Page"];
-    let mut seen = BTreeSet::from([from]);
-    let mut todo = vec![from];
-    while let Some(id) = todo.pop() {
+    reach_from(doc, vec![(from, false)])
+}
+
+fn reach_from(doc: &Document, mut todo: Vec<(ObjectId, bool)>) -> BTreeSet<ObjectId> {
+    let mut seen: BTreeSet<(ObjectId, bool)> = todo.iter().copied().collect();
+    while let Some((id, is_list)) = todo.pop() {
         if let Ok(o) = doc.get_object(id) {
             let mut r = Vec::new();
-            refs(o, &ELSEWHERE, &mut r);
+            refs_here(o, is_list, &mut r);
             todo.extend(r.into_iter().filter(|r| seen.insert(*r)));
         }
     }
-    seen
+    seen.into_iter().map(|(id, _)| id).collect()
+}
+
+fn refs_here(o: &Object, is_list: bool, out: &mut Vec<(ObjectId, bool)>) {
+    const ELSEWHERE: [&[u8]; 11] = [b"Parent", b"P", b"Popup", b"IRT", b"Dest", b"A", b"AA", b"B", b"StructParent", b"StructParents", b"Page"];
+    const LISTS: [&[u8]; 11] = [b"XObject", b"Font", b"Pattern", b"Shading", b"ExtGState", b"ColorSpace", b"Properties", b"CharProcs", b"N", b"D", b"R"];
+    let mut in_dictionary = |d: &Dictionary, is_list: bool| {
+        for (k, v) in d.iter().filter(|(k, _)| is_list || !ELSEWHERE.contains(&k.as_slice())) {
+            refs_here(v, !is_list && LISTS.contains(&k.as_slice()), out);
+        }
+    };
+    match o {
+        Object::Dictionary(d) => in_dictionary(d, is_list),
+        Object::Stream(s) => in_dictionary(&s.dict, false),
+        Object::Reference(r) => out.push((*r, is_list)),
+        Object::Array(a) => a.iter().for_each(|x| refs_here(x, false, out)),
+        _ => {}
+    }
 }
 
 pub fn everything_from(doc: &Document, from: &Object) -> BTreeSet<ObjectId> {
     let mut todo = Vec::new();
-    refs(from, &[], &mut todo);
+    refs(from, &mut todo);
     let mut seen: BTreeSet<ObjectId> = todo.iter().copied().collect();
     while let Some(id) = todo.pop() {
         let mut r = Vec::new();
         if let Ok(o) = doc.get_object(id) {
-            refs(o, &[], &mut r);
+            refs(o, &mut r);
         }
         todo.extend(r.into_iter().filter(|r| seen.insert(*r)));
     }
@@ -341,7 +360,7 @@ pub fn canonical(doc: &mut Document) {
     let mut todo: VecDeque<ObjectId> = VecDeque::new();
     let reached = |o: &Object, number: &mut HashMap<ObjectId, u32>, order: &mut Vec<ObjectId>, todo: &mut VecDeque<ObjectId>| {
         let mut r = Vec::new();
-        refs(o, &[], &mut r);
+        refs(o, &mut r);
         for id in r {
             if doc.objects.contains_key(&id) && !number.contains_key(&id) {
                 order.push(id);
