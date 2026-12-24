@@ -299,7 +299,9 @@ fn packed(mut s: Stream) -> Stream {
 
 const SIGNED: &str = "q 240 0 0 80 100 420 cm /X Do Q";
 
-fn signed_twice(first: Stream, second: &dyn Fn(&mut Maker, ObjectId)) -> Look {
+type Second<'a> = &'a dyn Fn(&mut Maker, ObjectId);
+
+fn signed_twice(first: Stream, second: Second) -> Look {
     let mut m = Maker::new();
     let a = m.add(first);
     m.page(SIGNED, xobject(a));
@@ -336,7 +338,7 @@ fn stencil(dots: &[u8]) -> Stream {
 fn the_same_dots_packed_again_tie_a_page_wherever_they_stand() {
     let first = || grey(ink(1.0, INK), INK);
     let again = || packed(first());
-    let ways: [(&str, &dyn Fn(&mut Maker, ObjectId)); 7] = [
+    let ways: [(&str, Second); 7] = [
         ("page", &|m, p| {
             let b = m.add(again());
             drawn_with(m, p, SIGNED, "XObject", xobject(b).get(b"XObject").unwrap().as_dict().unwrap().clone());
