@@ -18,6 +18,7 @@ mod content;
 mod deep;
 #[cfg(test)]
 mod doubt;
+mod drawings;
 #[cfg(test)]
 mod drawn;
 #[cfg(test)]

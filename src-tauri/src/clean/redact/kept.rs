@@ -416,3 +416,75 @@ fn a_covered_picture_ties_its_smaller_copies_and_no_other_picture() {
     });
     assert_eq!(masked, Look::Picture);
 }
+
+fn pen(strokes: usize, bows: usize) -> String {
+    let point = |k: usize, i: usize| (20.0 + k as f64 * 50.0 + 11.0 * ((k * 7 + i * 5) as f64).sin(), 40.0 + 24.0 * ((k * 3 + i * 11) as f64).cos());
+    (0..strokes)
+        .map(|k| {
+            let curves: String = (0..bows)
+                .map(|b| {
+                    let p: Vec<String> = (1..4).map(|i| point(k, b * 3 + i)).map(|(x, y)| format!("{x:.3} {y:.3}")).collect();
+                    format!("{} c ", p.join(" "))
+                })
+                .collect();
+            let (x, y) = point(k, 0);
+            format!("{x:.3} {y:.3} m {curves}S\n")
+        })
+        .collect()
+}
+
+fn outlines(word: &str) -> String {
+    let shape = |c: char, x: i64| match c {
+        'l' => format!("{x} 0 m {} 0 l {} 14 l {x} 14 l {x} 0 l f\n", x + 2, x + 2),
+        'i' => format!("{x} 0 m {} 0 l {} 10 l {x} 10 l {x} 0 l {x} 12 m {} 12 l {} 14 l {x} 14 l {x} 12 l f\n", x + 2, x + 2, x + 2, x + 2),
+        ' ' => "f\n".into(),
+        c => {
+            let k = c as i64 % 7;
+            format!("{x} 0 m {} 0 l {} 6 {} 9 {} 10 c {} 12 {} 13 {x} {} c {} 9 {} 5 {x} 0 c f\n", x + 2, x + 2 + k, x + 3, x + 6, x + 5, x + k, 14 - k % 3, x + 1, x + k)
+        }
+    };
+    word.chars().enumerate().map(|(k, c)| shape(c, k as i64 * 10)).collect()
+}
+
+fn chart(values: &[i64]) -> String {
+    values.iter().enumerate().map(|(k, v)| format!("0.2 0.4 0.8 rg {} 0 30 {v} re f\n", k * 40)).collect()
+}
+
+fn drawing_twice(drawing: &str, other: &str) -> Look {
+    let mut m = Maker::new();
+    m.page(&format!("q 1 0 0 1 100 420 cm {drawing} Q {OTHER}"), Dictionary::new());
+    m.page(&format!("{OTHER} q 1 0 0 1 100 200 cm {other} Q"), Dictionary::new());
+    let c = covered("drawing-twice", &m.save(Dictionary::new()), vec![[95.0 / 612.0, 1.0 - 525.0 / 792.0, 250.0 / 612.0, 110.0 / 792.0]]).unwrap();
+    look_of(&c, 2)
+}
+
+#[test]
+fn a_covered_drawing_ties_the_pages_that_draw_it_again() {
+    let drawings =
+        [("four strokes", pen(4, 13)), ("three strokes", pen(3, 20)), ("one stroke", pen(1, 21)), ("letters", outlines("Phil Hill")), ("chart", chart(&[40, 95, 60, 90, 20, 77]))];
+    let free: Vec<&str> = drawings.iter().filter(|(_, d)| drawing_twice(d, d) != Look::Picture).map(|d| d.0).collect();
+    assert!(free.is_empty(), "not recognised: {free:?}");
+    let other = [(pen(4, 13), pen(3, 20)), (outlines("Phil Hill"), outlines("Hilary Lil")), (chart(&[40, 95, 60, 90, 20, 77]), chart(&[50, 95, 61, 90, 21, 77]))];
+    for (k, (a, b)) in other.iter().enumerate() {
+        assert_eq!(drawing_twice(a, b), Look::Text, "{k}");
+    }
+}
+
+#[test]
+fn table_lines_frames_and_underlines_tie_nothing() {
+    let level = |y: i64| format!("72 {y} m 540 {y} l ");
+    let grid: String = (0..20).map(|k| level(300 + k * 20)).chain((0..14).map(|k| format!("{} 300 m {} 680 l ", 72 + k * 36, 72 + k * 36))).collect::<String>() + "S\n";
+    let rows: String = (0..7).map(|k| format!("{}{}{}S\n", level(700 - k * 60), level(690 - k * 60), level(690 - k * 61))).collect();
+    let cells: String =
+        [90, 120, 60, 150].iter().scan(80, |x, w| Some((std::mem::replace(x, *x + w), w))).map(|(x, w)| format!("{x} 390 {w} 30 re S {x} 390 {w} 30 re S\n")).collect();
+    let shades: String = [90, 120, 60, 150].iter().enumerate().map(|(k, w)| format!("0.9 g 80 {} {w} 30 re f 0 g\n", 390 + k * 30)).collect();
+    let under: String = [60, 90, 40, 120, 77].iter().enumerate().map(|(k, w)| format!("100 {} {w} 0.6 re f\n", 398 + k * 30)).collect();
+    let frame = "80 380 m 300 380 l 310 380 310 390 310 390 c 310 430 l 310 440 300 440 300 440 c 80 440 l 70 440 70 430 70 430 c 70 390 l 70 380 80 380 80 380 c S\n";
+    for (name, drawn) in [("grid", grid.as_str()), ("rows", &rows), ("cells", &cells), ("shades", &shades), ("underlines", &under), ("frame", frame)] {
+        let mut m = Maker::new();
+        m.page(&format!("{drawn} {}", say(NAME)), Dictionary::new());
+        m.page(&format!("{drawn} {OTHER}"), Dictionary::new());
+        let c = covered("table-lines", &m.save(Dictionary::new()), over_word(NAME)).unwrap();
+        assert_eq!(look_of(&c, 2), Look::Text, "{name}");
+    }
+}

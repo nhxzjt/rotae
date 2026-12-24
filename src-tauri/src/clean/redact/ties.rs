@@ -1,4 +1,5 @@
 use super::content::{bounds_of, decode, known, meets, mul, num, Mat, Rect, ID};
+use super::drawings::{Paint, Shapes};
 use super::font::Font;
 use super::lists::{self, dict_of};
 use super::sights::{masks_of, Sight, Sights, FEW_DOTS};
@@ -14,9 +15,6 @@ use std::rc::Rc;
 
 const DEEPEST: usize = 24;
 const LARGEST: usize = 256 << 20;
-const LONG_SHAPE: usize = 64;
-const LETTER_SHAPE: usize = 6;
-const RUN: usize = 5;
 const SLACK: f64 = 0.5;
 const NEAR: f64 = 2.0;
 const BELOW: f64 = -0.35;
@@ -103,44 +101,6 @@ fn inline_picture(op: &Operation) -> Option<Part> {
     let s = op.operands.first()?.as_stream().ok()?;
     let side = |a: &[u8], b: &[u8]| s.dict.get(a).or_else(|_| s.dict.get(b)).ok().and_then(num).unwrap_or(0.0) as i64;
     (side(b"W", b"Width") * side(b"H", b"Height") > FEW_DOTS).then(|| Part::Drawing(key_of(&s.content)))
-}
-
-#[derive(Default)]
-struct Shapes {
-    points: Vec<(f64, f64)>,
-    last: [Option<u64>; RUN],
-}
-
-impl Shapes {
-    const GRID: f64 = 0.01;
-    const OFF: f64 = 0.0037;
-
-    fn add(&mut self, op: &Operation) {
-        if matches!(op.operator.as_str(), "m" | "l" | "c" | "v" | "y") {
-            let v: Vec<f64> = op.operands.iter().filter_map(num).collect();
-            self.points.extend(v.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])));
-        }
-    }
-
-    fn end(&mut self) -> Vec<Part> {
-        let points = std::mem::take(&mut self.points);
-        let mut out = Vec::new();
-        let first = points.first().copied().unwrap_or_default();
-        let shape: Vec<(i64, i64)> =
-            points.iter().map(|p| (((p.0 - first.0 + Self::OFF) / Self::GRID).floor() as i64, ((p.1 - first.1 + Self::OFF) / Self::GRID).floor() as i64)).collect();
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        shape.hash(&mut h);
-        let key = h.finish();
-        if points.len() >= LONG_SHAPE {
-            out.push(Part::Drawing(key));
-        }
-        self.last.rotate_left(1);
-        self.last[RUN - 1] = (points.len() >= LETTER_SHAPE).then_some(key);
-        if self.last.iter().all(Option::is_some) && self.last.iter().any(|k| *k != self.last[0]) {
-            out.push(Part::Drawing(key_of(&self.last.iter().flatten().flat_map(|k| k.to_be_bytes()).collect::<Vec<u8>>())));
-        }
-        out
-    }
 }
 
 #[derive(Default)]
@@ -364,8 +324,8 @@ impl<'a> Reader<'a> {
                     }
                 }
                 "BI" if !letter => out.extend(self.inside(op)),
-                "m" | "l" | "c" | "v" | "y" if !letter => shapes.add(op),
-                "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" if !letter => out.extend(shapes.end()),
+                "re" | "m" | "l" | "c" | "v" | "y" if !letter => shapes.add(op),
+                "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" if !letter => out.extend(shapes.end(Paint::of(&op.operator), true).into_iter().map(Part::Drawing)),
                 _ => {}
             }
         }
@@ -440,7 +400,6 @@ impl<'a> Under<'_, 'a> {
         let (mut path, mut open, mut points): (Option<Rect>, bool, usize) = (None, false, 0);
         let mut shapes = Shapes::default();
         let mut plain = Plain::default();
-        let mut recent = [false; RUN];
         let mut clipping = false;
         let (mut tm, mut tlm) = (ID, ID);
         for (n, (part, op)) in list.iter().enumerate() {
@@ -481,6 +440,7 @@ impl<'a> Under<'_, 'a> {
                 "re" => {
                     let v = numbers_of(op, 4)?;
                     plain.add("re", &g.m, &v);
+                    shapes.add(op);
                     to(&g.m, v[0], v[1]);
                     to(&g.m, v[0] + v[2], v[1]);
                     to(&g.m, v[0], v[1] + v[3]);
@@ -496,14 +456,13 @@ impl<'a> Under<'_, 'a> {
                 }
                 "W" | "W*" => clipping = true,
                 "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => {
-                    let what = op.operator.as_str();
-                    let drawn = shapes.end();
-                    let own = if plain.end(self.boxes) { over.as_slice() } else { &[] };
+                    let how = Paint::of(&op.operator);
+                    let tells = plain.end(self.boxes);
+                    let own = if tells { over.as_slice() } else { &[] };
+                    let mut hit = false;
                     if let Some(r) = path.take() {
-                        let fills = !matches!(what, "S" | "s" | "n");
-                        let strokes = !matches!(what, "f" | "F" | "f*" | "n");
+                        let Paint { fills, strokes } = how;
                         let pad = if strokes { g.line * (g.m[0].hypot(g.m[1])).max(g.m[2].hypot(g.m[3])) * if open { 5.0 } else { 0.5 } } else { 0.0 };
-                        let mut hit = false;
                         if fills || strokes {
                             let none = Parts::new();
                             let (soft, fill, stroke) = (g.soft.clone(), g.fill.clone(), g.stroke.clone());
@@ -513,15 +472,11 @@ impl<'a> Under<'_, 'a> {
                                 own,
                             );
                         }
-                        recent.rotate_left(1);
-                        recent[RUN - 1] = hit;
-                        if recent.contains(&true) {
-                            self.hot.extend(drawn);
-                        }
                         if clipping {
                             g.clip = Some(g.clip.map_or(r, |c| [c[0].max(r[0]), c[1].max(r[1]), c[2].min(r[2]), c[3].min(r[3])]));
                         }
                     }
+                    self.hot.extend(shapes.end(how, hit && tells).into_iter().map(Part::Drawing));
                     (clipping, open, points) = (false, false, 0);
                 }
                 "sh" => {
