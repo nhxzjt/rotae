@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - Cover parts of a PDF: a page with a box becomes a picture with the black boxes burnt into it. Nothing else of that page is in the copy, so neither the covered words nor their fonts, outlines, links or comments can be got back. The picture is made at 200 dots per inch (fewer on a page longer than 45 inches, or on one that gives its size in larger units than usual) and stored without loss, in black and white or grey where the page has no colour. The words on such a page cannot be searched or copied any more.
 - Every other page stays text, unless something it uses lies under a box on a covered page: the same scan, form, drawing, pattern, mask, stamp or page content, also when the file holds it twice under two numbers. Then that page becomes a picture too, and the result names it as a page to look at, because what you covered may still be seen on it. A logo or a header that no box touches changes nothing. When Clean cannot tell, the page becomes a picture.
