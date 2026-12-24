@@ -9,6 +9,7 @@ const SHARED: f64 = 0.2;
 const RULE: f64 = 1.5;
 const LETTER_GAP: f64 = 0.5;
 const TURNED_LETTERS: usize = 200;
+const ON_LINE: f64 = 0.5;
 
 struct Seen {
     ink: Rect,
@@ -144,15 +145,34 @@ pub fn over_lines(pdfs: &[&[u8]], index: usize, asked: &[[f64; 4]], bands: &[[f6
     Ok(out)
 }
 
+fn lines_of<'a>(letters: impl Iterator<Item = &'a Seen>) -> Vec<Rect> {
+    let mut lines: Vec<(Option<usize>, Rect)> = Vec::new();
+    for l in letters {
+        let w = &l.whole;
+        let more = MARGIN * (w[3] - w[1]).max(w[2] - w[0]);
+        let mut r = [w[0] - more, w[1] - more, w[2] + more, w[3] + more];
+        let across = match l.turn.rem_euclid(180) {
+            0 => Some(1),
+            90 => Some(0),
+            _ => None,
+        };
+        if let Some(k) = across {
+            let is_beside = |o: &Rect| r[k + 2].min(o[k + 2]) - r[k].max(o[k]) > ON_LINE * (r[k + 2] - r[k]).min(o[k + 2] - o[k]);
+            let (same, rest): (Vec<_>, Vec<_>) = lines.into_iter().partition(|(way, o)| *way == across && is_beside(o));
+            r = same.iter().fold(r, |a, (_, o)| joined(&a, o));
+            lines = rest;
+        }
+        lines.push((across, r));
+    }
+    lines.into_iter().map(|(_, r)| r).collect()
+}
+
 pub fn over_letters(pdfs: &[&[u8]], index: usize, asked: &[[f64; 4]]) -> Result<Vec<[f64; 4]>> {
     let s = shown_in_all(pdfs, index)?;
     let mut out = asked.to_vec();
     for b in asked {
         let b = [b[0] * s.size.0, b[1] * s.size.1, (b[0] + b[2]) * s.size.0, (b[1] + b[3]) * s.size.1];
-        for w in s.letters.iter().filter(|l| is_touched(&b, l)).map(|l| &l.whole) {
-            let more = MARGIN * (w[3] - w[1]).max(w[2] - w[0]);
-            out.push(share(&[w[0] - more, w[1] - more, w[2] + more, w[3] + more], s.size));
-        }
+        out.extend(lines_of(s.letters.iter().filter(|l| is_touched(&b, l))).iter().map(|r| share(r, s.size)));
     }
     Ok(out)
 }

@@ -488,3 +488,28 @@ fn table_lines_frames_and_underlines_tie_nothing() {
         assert_eq!(look_of(&c, 2), Look::Text, "{name}");
     }
 }
+
+#[test]
+fn two_covered_words_of_one_box_have_one_bar() {
+    let text = "Rosenberg Hill";
+    for (way, set, side) in [("level", "1 0 0 1 100 400 Tm", 1usize), ("upright", "0 1 -1 0 300 300 Tm", 0)] {
+        let mut m = Maker::new();
+        m.page(&format!("BT /F1 12 Tf {set} ({text}) Tj ET"), Dictionary::new());
+        let wide = hw(text, 12.0);
+        let r = if side == 1 { [99.0, 402.0, 101.0 + wide, 406.0] } else { [294.0, 299.0, 298.0, 301.0 + wide] };
+        let c = covered("one-bar", &m.save(Dictionary::new()), vec![frac_of(r)]).unwrap();
+        let (w, _, dots) = render_grey(&c.pdf, 0).unwrap();
+        let w = w as usize;
+        let scale = w as f64 / 612.0;
+        let from = (if side == 1 { r[0] } else { 792.0 - r[3] } * scale) as usize + 4;
+        let to = (if side == 1 { r[2] } else { 792.0 - r[1] } * scale) as usize - 4;
+        let near = if side == 1 { [792.0 - r[3] - 12.0, 792.0 - r[1] + 12.0] } else { [r[0] - 12.0, r[2] + 12.0] }.map(|v| (v * scale) as usize);
+        let count = |k: usize| (near[0]..near[1]).filter(|j| dots[if side == 1 { j * w + k } else { k * w + j }] < 60).count();
+        let all: std::collections::BTreeSet<usize> = (from..to).map(count).collect();
+        assert_eq!(all.len(), 1, "{way}: the bar is not equally thick everywhere: {all:?}");
+    }
+}
+
+fn frac_of(r: [f64; 4]) -> [f64; 4] {
+    [r[0] / 612.0, 1.0 - r[3] / 792.0, (r[2] - r[0]) / 612.0, (r[3] - r[1]) / 792.0]
+}
