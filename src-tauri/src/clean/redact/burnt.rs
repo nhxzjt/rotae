@@ -11,6 +11,7 @@ const INSIDE: &str = "a covered word stands inside a pattern or a mask on it, or
 const UNFIT: &str = "a font that a covered page uses too could not be cut down to the letters that are still shown";
 const DARK: &str = "it could not be read to its end";
 const LOOK: &str = "a comment or a form field on it has a look that cannot be read";
+const IN_LAYERS: &str = "what stood in layers that are switched off";
 const NAMED: &str = "a name inside it holds a covered word";
 const CHOSEN: &str = "you chose to turn every page into a picture";
 const LOOK_THERE: &str = "what you covered may still be seen here, so look at this page in the copy and cover it there too";
@@ -70,6 +71,7 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
     let layers = flat::layers(&base);
     let mut gone: BTreeSet<&'static str> = BTreeSet::new();
     let mut left: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    let unseen: BTreeMap<u32, Vec<usize>> = pages.iter().map(|(no, page)| (*no, flat::unseen(&base, *page, &layers))).filter(|(_, v)| !v.is_empty()).collect();
     for (no, page) in &pages {
         clock.check()?;
         let index = *no as usize - 1;
@@ -78,7 +80,7 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
             extra.insert(index, LOOK);
         }
         if layers.any && flat::forms(&mut base, *page, &layers) == Some(true) {
-            gone.insert("what stood in layers that are switched off");
+            gone.insert(IN_LAYERS);
         }
         if marked {
             crate::clean::limits::page(&base, *page)?;
@@ -88,8 +90,14 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
         extra.entry(no - 1).or_insert(DARK);
     }
     let flat = saved(&mut base.clone())?;
+    if !unseen.is_empty() {
+        gone.insert(IN_LAYERS);
+    }
+    unseen.iter().for_each(|(no, v)| left.entry(*no).or_default().extend(v));
     let without: Option<Vec<u8>> = if left.values().any(|v| !v.is_empty()) { Some(without_marks(d, &left)?) } else { None };
     let shown = without.as_deref().unwrap_or(d);
+    let seen: Option<Vec<u8>> = if unseen.is_empty() { None } else { Some(without_marks(d, &unseen)?) };
+    let d = seen.as_deref().unwrap_or(d);
 
     let mut bars: BTreeMap<usize, Vec<[f64; 4]>> = BTreeMap::new();
     for r in &asked {

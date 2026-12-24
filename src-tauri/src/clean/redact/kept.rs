@@ -208,3 +208,57 @@ fn what_a_stopped_run_left_is_cleared_and_nothing_else() {
     wanted.sort();
     assert_eq!(there, wanted);
 }
+
+fn locked(pdf: &[u8]) -> Vec<u8> {
+    let mut doc = Document::load_mem(pdf).unwrap();
+    doc.trailer.set("ID", vec![Object::string_literal("0123456789abcdef"), Object::string_literal("0123456789abcdef")]);
+    let how = lopdf::EncryptionVersion::V1 { document: &doc, owner_password: "owner", user_password: "", permissions: lopdf::Permissions::empty() };
+    let state = lopdf::EncryptionState::try_from(how).unwrap();
+    doc.encrypt(&state).unwrap();
+    doc.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn a_stamp_in_a_layer_that_is_switched_off_is_drawn_nowhere() {
+    for (on_look, shut) in [(false, false), (true, false), (false, true)] {
+        let mut m = Maker::new();
+        let layer = m.add(dictionary! {"Type" => "OCG", "Name" => Object::string_literal("Draft")});
+        let look = form_of(&mut m, "0 g 0 0 100 100 re f", Dictionary::new());
+        let mut stamp = |m: &mut Maker, on: ObjectId, off: bool| {
+            let look = if off && on_look {
+                let mut s = m.doc.get_object(look).unwrap().as_stream().unwrap().clone();
+                s.dict.set("OC", layer);
+                m.add(s)
+            } else {
+                look
+            };
+            let mut d = dictionary! {"Type" => "Annot", "Subtype" => "Stamp", "Rect" => four([300, if off { 200 } else { 500 }, 912, if off { 992 } else { 1292 }]), "F" => 4, "AP" => dictionary! {"N" => look}};
+            if off && !on_look {
+                d.set("OC", layer);
+            }
+            let id = m.add(d);
+            let list = m.doc.get_dictionary_mut(on).unwrap();
+            let mut all = list.get(b"Annots").and_then(Object::as_array).cloned().unwrap_or_default();
+            all.push(id.into());
+            list.set("Annots", all);
+        };
+        let pages = [m.page(&say(NAME), Dictionary::new()), m.page(OTHER, Dictionary::new())];
+        for p in pages {
+            stamp(&mut m, p, true);
+            stamp(&mut m, p, false);
+        }
+        let plan = dictionary! {"OCGs" => vec![layer.into()], "D" => dictionary! {"OFF" => vec![layer.into()]}};
+        let src = m.save(dictionary! {"OCProperties" => plan});
+        let c = covered("layer-stamp", &if shut { locked(&src) } else { src }, over_word(NAME)).unwrap();
+        assert_eq!(look_of(&c, 2), Look::Text, "{:?}", c.kinds());
+        for page in [0, 1] {
+            let g = render_grey(&c.pdf, page).unwrap();
+            let at = |x: f64, y: f64| g.2[((super::tests::H - y) / super::tests::H * g.1 as f64) as usize * g.0 as usize + (x / super::tests::W * g.0 as f64) as usize];
+            assert_eq!((at(350.0, 250.0) > 200, at(350.0, 550.0) < 60), (true, true), "page {page}, layer on the look: {on_look}, locked: {shut}");
+        }
+        assert!(super::shared::told(&c).contains("layers that are switched off"));
+    }
+}

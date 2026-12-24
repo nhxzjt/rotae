@@ -79,6 +79,14 @@ impl Layers {
     }
 }
 
+pub fn unseen(doc: &Document, page: ObjectId, layers: &Layers) -> Vec<usize> {
+    let list = doc.get_dictionary(page).ok().and_then(|d| d.get(b"Annots").ok()).and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| o.as_array().ok());
+    let off = |d: &Dictionary| d.get(b"OC").is_ok_and(|o| !layers.shows(doc, o));
+    let look_off = |d: &Dictionary| d.get(b"AP").ok().and_then(|o| dict_of(doc, o)).and_then(|a| dict_of(doc, a.get(b"N").ok()?)).is_some_and(off);
+    let gone = |a: &Object| dict_of(doc, a).is_some_and(|d| !matches!(name(doc, d, b"Subtype"), b"Link" | b"Popup") && (off(d) || look_off(d)));
+    list.into_iter().flatten().enumerate().filter(|(_, a)| layers.any && gone(a)).map(|(at, _)| at).collect()
+}
+
 fn cm(m: &Mat) -> Operation {
     Operation::new("cm", m.iter().map(|v| Object::Real(*v)).collect())
 }
