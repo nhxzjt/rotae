@@ -11,7 +11,7 @@ kind of file: convert, compress, crop, sign, transcribe, check, share. Everythin
 
 *Rotae* is Latin for wheels.
 
-[**Download for Windows**](https://github.com/nhaajtt/rotae/releases/latest) ·
+[**Download for Windows**](https://github.com/nhxzjt/rotae/releases/latest) ·
 [**Install on Mac**](#mac) ·
 [Website](https://rotae.nhaajt.com) ·
 [Watch the 40-second film](docs/media/intro.mp4) ·
@@ -47,7 +47,7 @@ Everything else is one search away under **More**.
 | **Images** (PNG, JPG, WebP, AVIF, HEIC, RAW…) | Convert, compress, resize, rotate, crop, add a background, redact, remove metadata, copy text (OCR), read QR codes, app icons and favicons, colour palette, watermark, trace to SVG, contact sheet, slideshow video, remove background*, blur faces*, upscale 2×/4×* |
 | **Video** | Convert (MP4, MOV, WebM, MKV, GIF…), compress, **fit to a size limit** (8/10/25/50 MB), resize, trim, merge, extract audio, mute, speed, flip, rotate, frames, thumbnail, fix sound, subtitles from speech* |
 | **Audio** | Convert, compress, fit to size, trim, merge, speed, denoise, normalise loudness, transcribe* |
-| **PDF** | To images, compress* (repacks; text stays text), split, merge, rearrange/rotate/delete pages, sign, page numbers, watermark, text (with OCR for scans), extract images, cover words in a text PDF (the covered letters and their font outlines are removed from the file and the line is laid out anew from what stays visible; which words stand on a line still shows that the covered text fitted there, on full lines and more so on many of them with the same name, and a table column made to fit its longest word does too; "cover whole lines" closes the first; a page whose covered letters use an embedded font other than TrueType (Type 1, CFF, Type 3) becomes a picture), password protect/unlock* |
+| **PDF** | To images, compress* (repacks; text stays text), split, merge, rearrange/rotate/delete pages, sign, page numbers, watermark, text (with OCR for scans), extract images, cover words in a text PDF (the covered letters and their font outlines are removed from the file and the line is laid out anew from what stays visible; which words stand on a line still shows that the covered text fitted there, on full lines and more so on many of them with the same name, and a table column made to fit its longest word does too; "cover whole lines" closes the first; a page whose covered letters use a Type 3 font, or one that Rotae cannot lay out anew and check, becomes a picture; the copy has no links, form fields, comments, bookmarks, attachments, scripts or signatures; a PDF with a password is refused), password protect/unlock* |
 | **Documents** | Word/Excel/PowerPoint to PDF, Markdown to Word (uses Microsoft Office or LibreOffice if installed) |
 | **Text & data** | To PDF/HTML, JSON ⇄ YAML ⇄ TOML, XML → JSON, CSV ⇄ JSON, pretty/minify, compare two files, QR code, Base64 |
 | **Programs** (.exe, .dll) | Open in x64dbg/IDA/Ghidra/Binary Ninja/DIE…, PE report with imphash and section entropy, signature check, strings, capa*, FLOSS*, UPX unpack*, Windows Sandbox |
@@ -91,7 +91,7 @@ Paste it into PowerShell (5.1 or 7). That one command installs the app with ever
 other add-ons, about 730 MB the first time, each checked before it is used), puts an icon on the desktop and the command
 `rotae` on your PATH. Run it again to update.
 
-No admin rights needed. The app on its own is in [Releases](https://github.com/nhaajtt/rotae/releases/latest), for machines
+No admin rights needed. The app on its own is in [Releases](https://github.com/nhxzjt/rotae/releases/latest), for machines
 that can't run the command; opened from a browser, Windows asks about it first, because it has no paid signing certificate.
 
 Requires Windows 10 or 11 (64-bit).
@@ -125,7 +125,7 @@ curl -fsSL https://rotae.nhaajt.com/install.sh | sh
 Picks the package that fits (`.deb` for Ubuntu, Debian and Kali, `.rpm` for Fedora, AppImage
 anywhere else), checks its SHA-256 against the one GitHub publishes, and installs it with every
 add-on (about 490 MB the first time). Run it again to update. Packages are
-also on [Releases](https://github.com/nhaajtt/rotae/releases/latest). x86-64, X11 or Wayland.
+also on [Releases](https://github.com/nhxzjt/rotae/releases/latest). x86-64, X11 or Wayland.
 
 - **Drag a file to the glowing strip** at the right edge of the screen: it opens into the wheel.
   The edge can be changed in Settings.
@@ -158,7 +158,7 @@ computer (Kali has most of them; `install.sh --pentest` adds the rest on apt sys
 Requirements: [Rust](https://rustup.rs) (stable, MSVC), [Node.js](https://nodejs.org) 20+, Visual Studio Build Tools (C++).
 
 ```powershell
-git clone https://github.com/nhaajtt/rotae
+git clone https://github.com/nhxzjt/rotae
 cd rotae
 npm install
 ./scripts/fetch-pdfium.ps1      # puts pdfium.dll in src-tauri/resources/bin
@@ -247,7 +247,7 @@ Built with [Tauri 2](https://tauri.app), Rust and plain JavaScript.
 với các thao tác hợp với loại file đó (chuyển định dạng, nén, cắt, ký PDF, tạo phụ đề, kiểm tra file giả đuôi, gửi sang điện thoại…).
 Thả vào ô nào là làm việc đó, file mới nằm cạnh file gốc. Mọi thứ chạy trên máy, không tải file lên đâu cả trừ khi bạn chọn.
 
-Tải bản cài ở mục [Releases](https://github.com/nhaajtt/rotae/releases/latest). Nếu Windows cảnh báo, chọn **More info → Run anyway**.
+Tải bản cài ở mục [Releases](https://github.com/nhxzjt/rotae/releases/latest). Nếu Windows cảnh báo, chọn **More info → Run anyway**.
 Giao diện có tiếng Việt (Cài đặt › Ngôn ngữ).
 
 </details>

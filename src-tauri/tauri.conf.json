@@ -79,7 +79,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEzMEZFMzU4RTIyMkJFMzEKUldReHZpTGlXT01Qb3lOWi9DcTdoZG1sQTVzTkkvb28wYjVBMnp4WHVYZlFmZUk2SkR0NVJNTHkK",
       "endpoints": [
-        "https://github.com/nhaajtt/rotae/releases/latest/download/latest.json"
+        "https://github.com/nhxzjt/rotae/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

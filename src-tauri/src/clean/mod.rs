@@ -79,7 +79,7 @@ pub struct Options {
 }
 
 /// Whether covered pages of a PDF stay text. While this is false every page of a covered copy is a picture.
-const COVERED_PAGES_STAY_TEXT: bool = false;
+const COVERED_PAGES_STAY_TEXT: bool = true;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Done {

@@ -19,7 +19,7 @@ optdepends=('ffmpeg: video and audio actions'
             'wl-clipboard: copying on Wayland')
 provides=('rotae')
 conflicts=('rotae')
-source=("https://github.com/nhaajtt/rotae/releases/download/v${pkgver}/Rotae_${pkgver}_amd64.deb")
+source=("https://github.com/nhxzjt/rotae/releases/download/v${pkgver}/Rotae_${pkgver}_amd64.deb")
 sha256sums=('af102432713e22f891ccd24a43e8dbd25d7e50e20420c58dd035c4a336fea783')
 
 package() {

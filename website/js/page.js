@@ -31,7 +31,7 @@ onLang(choose);
 for (const button of document.querySelectorAll("[data-os]")) button.addEventListener("click", () => { chosen = button.dataset.os; choose(); });
 
 let version = "";
-fetch("https://api.github.com/repos/nhaajtt/rotae/releases/latest")
+fetch("https://api.github.com/repos/nhxzjt/rotae/releases/latest")
   .then((r) => (r.ok ? r.json() : null))
   .then((release) => {
     if (!release) return;

@@ -1,7 +1,7 @@
 # Contributing
 
 Thanks for helping. Bug reports and ideas go to
-[issues](https://github.com/nhaajtt/rotae/issues); the app's Report button fills in the versions.
+[issues](https://github.com/nhxzjt/rotae/issues); the app's Report button fills in the versions.
 
 ## Before a pull request
 

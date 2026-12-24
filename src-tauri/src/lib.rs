@@ -73,9 +73,9 @@ async fn open_link(url: String) -> Result<(), String> {
 /// pages. The path may not climb out of its prefix ("..", "%2e%2e", backslashes), and only
 /// plain URL characters are accepted, so nothing reaches the browser or shell half-escaped.
 fn link_allowed(url: &str) -> bool {
-    const ALLOWED: [&str; 3] = ["https://www.libreoffice.org/", "https://www.microsoft.com/", "https://github.com/nhaajtt/rotae/"];
+    const ALLOWED: [&str; 3] = ["https://www.libreoffice.org/", "https://www.microsoft.com/", "https://github.com/nhxzjt/rotae/"];
     // the repo itself (no slash) is allowed too, but not look-alikes such as …/rotae-evil
-    let prefixed = url == "https://github.com/nhaajtt/rotae" || ALLOWED.iter().any(|a| url.starts_with(a));
+    let prefixed = url == "https://github.com/nhxzjt/rotae" || ALLOWED.iter().any(|a| url.starts_with(a));
     let plain = url.len() <= 2048 && url.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!&'()*+,;=%".contains(&b));
     let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
     let climbs = path.split('/').any(|s| s == "." || s == "..") || path.contains("%2e") || path.contains("%2f") || path.contains("%5c") || path.contains('@');
@@ -104,7 +104,7 @@ async fn report_bug(app: tauri::AppHandle, context: Option<String>) -> Result<()
         "**What happened**\n\n\n**What you expected**\n\n\n**Steps**\n1. \n\n{message}**Version** Rotae {version}, {build}\n\n_Settings › Report a problem › Open log folder has a log you can attach (it contains file names)._"
     );
     let enc = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
-    let url = format!("https://github.com/nhaajtt/rotae/issues/new?title={}&body={}", enc("Bug: "), enc(&body));
+    let url = format!("https://github.com/nhxzjt/rotae/issues/new?title={}&body={}", enc("Bug: "), enc(&body));
     engines::security::open_url(&url).map_err(|e| e.to_string())
 }
 

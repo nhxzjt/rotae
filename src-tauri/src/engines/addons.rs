@@ -106,7 +106,7 @@ fn linux_source(id: &str) -> Option<&'static str> {
         "floss" => "https://github.com/mandiant/flare-floss/releases/download/v3.2.0/floss-v3.2.0-linux.zip",
         "yara" => "https://github.com/VirusTotal/yara-x/releases/download/v1.25.0/yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
         // whisper.cpp publishes no Linux program; .github/workflows/whisper-linux.yml builds it
-        "whisper" => "https://github.com/nhaajtt/rotae/releases/download/whisper-1.9.6/whisper-cli-linux-x64.tar.gz",
+        "whisper" => "https://github.com/nhxzjt/rotae/releases/download/whisper-1.9.6/whisper-cli-linux-x64.tar.gz",
         "upscale" => "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
         "ai" => "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz",
         _ => return None,
