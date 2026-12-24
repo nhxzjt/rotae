@@ -355,7 +355,7 @@ fn purpose(id: &str) -> &'static str {
         "yara" => "YARA-X: malware rules",
         "whisper" => "whisper.cpp and its model: speech to text",
         "upscale" => "Real-ESRGAN and its model: photos four times larger",
-        "ai" => "ONNX Runtime and two models: remove backgrounds, find faces",
+        "ai" => "ONNX Runtime and four models: remove backgrounds, find faces, read text in pictures",
         _ => "",
     }
 }
