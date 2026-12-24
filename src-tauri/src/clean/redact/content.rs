@@ -9,6 +9,7 @@
 use super::deep::{Looked, Paint, Reach};
 use super::font::Font;
 use super::layout::{plan_page, Out, Plan};
+use crate::clean::limits::{Clock, CLIP_STEPS, PLACES_BESIDE_LINES};
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object};
 use std::collections::HashMap;
@@ -67,8 +68,7 @@ struct Gs {
     rise: f64,
     tr: i64,
     tl: f64,
-    /// The rectangles that clip what is drawn now (numbers in the order the clips appear on the page).
-    clips: Vec<usize>,
+    clips: usize,
     /// Line width, in user space units.
     lw: f64,
     fill: Paint,
@@ -112,7 +112,11 @@ pub struct Walker<'a> {
     /// Every clip of the page in the order it appears: its rectangle when it is one along the axes, whether something
     /// visible lies partly or wholly outside it, whether it goes, whether an edge lies within an em of a covered text.
     clip_rects: Vec<Option<Rect>>,
-    clip_cut: Vec<bool>,
+    clip_seen: Vec<(usize, Rect)>,
+    pub clock: Clock,
+    ends: std::cell::RefCell<Ends>,
+    spans: Vec<(f64, f64)>,
+    clips: super::clips::Clips,
     clip_drop: Vec<bool>,
     clip_near: Vec<bool>,
     clip_no: usize,
@@ -265,7 +269,7 @@ pub(super) struct Gl {
     pub ctm: Mat,
     /// Where it stands on the page, and the clips that were in force.
     pub ab: Rect,
-    pub clips: Vec<usize>,
+    pub clips: usize,
 }
 
 impl Gl {
@@ -428,7 +432,11 @@ impl<'a> Walker<'a> {
             obj_no: 0,
             plan: Plan::default(),
             clip_rects: Vec::new(),
-            clip_cut: Vec::new(),
+            clip_seen: Vec::new(),
+            clock: Clock::default(),
+            ends: Default::default(),
+            spans: Vec::new(),
+            clips: Default::default(),
             clip_drop: Vec::new(),
             clip_near: Vec::new(),
             clip_no: 0,
@@ -469,7 +477,7 @@ impl<'a> Walker<'a> {
         let Some(mut u) = self.under.take().filter(|_| !gs.seen_through) else { return };
         let rings = rings_of(path, &gs.ctm);
         let corners: usize = rings.iter().map(Vec::len).sum();
-        let open = self.open(&gs.clips);
+        let open = self.open(gs.clips);
         let b = rings.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p.0), r[1].min(p.1), r[2].max(p.0), r[3].max(p.1)]);
         let b = [b[0].max(open[0]), b[1].max(open[1]), b[2].min(open[2]), b[3].min(open[3])];
         u.steps += u.texts.len() + u.forms.len();
@@ -491,9 +499,9 @@ impl<'a> Walker<'a> {
         self.under = Some(u);
     }
 
-    fn open(&self, clips: &[usize]) -> Rect {
-        let rects = clips.iter().filter_map(|c| self.clip_rects.get(*c).copied().flatten());
-        rects.fold(self.page, |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])])
+    fn open(&self, clips: usize) -> Rect {
+        let (a, b) = (&self.page, self.clips.open(clips));
+        [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
     }
 
     fn paint_state(&self, op: &Operation, res: &Dictionary, gs: &mut Gs) -> Result<(), Unsure> {
@@ -577,15 +585,26 @@ impl<'a> Walker<'a> {
                 }
             }
             rules.sort_by(|a, b| (a.along, a.place).partial_cmp(&(b.along, b.place)).unwrap_or(std::cmp::Ordering::Equal));
-            for (n, r) in rules.iter().enumerate().filter(|(_, r)| r.inside) {
-                let same = |o: &&Rule| o.along == r.along && (o.place - r.place).abs() <= 0.1;
-                let length: f64 = rules[..n].iter().rev().take_while(same).chain(rules[n..].iter().take_while(same)).map(|o| o.to - o.from).sum();
-                let under_text = r.along == 0 && part.text.iter().any(|t| r.from < t[2] && r.to > t[0]);
-                self.solid[r.piece] |= length < em && !under_text;
-                let crowd: Vec<&Rule> = rules[n..].iter().take_while(|o| o.along == r.along && o.place <= r.place + 2.0 * em).filter(|o| o.inside).collect();
-                let places = 1 + crowd.windows(2).filter(|w| w[1].place - w[0].place > 0.1).count();
-                if places >= CROWD {
-                    crowd.iter().for_each(|o| self.solid[o.piece] = true);
+            let text = one_after_another(part.text.iter().map(|t| (t[0], t[2])));
+            for along in [0, 1] {
+                let rules: Vec<&Rule> = rules.iter().filter(|r| r.along == along).collect();
+                let lengths = sums(rules.iter().map(|r| r.to - r.from));
+                for r in rules.iter().filter(|r| r.inside) {
+                    let from = rules.partition_point(|o| o.place < r.place - 0.1);
+                    let to = rules.partition_point(|o| o.place <= r.place + 0.1);
+                    let next = text.partition_point(|t| t.1 <= r.from);
+                    let under_text = along == 0 && text.get(next).is_some_and(|t| r.to > t.0);
+                    self.solid[r.piece] |= lengths[to] - lengths[from] < em && !under_text;
+                }
+                let inside: Vec<&Rule> = rules.iter().copied().filter(|r| r.inside).collect();
+                let steps = sums((0..inside.len()).map(|k| f64::from(u8::from(k > 0 && inside[k].place - inside[k - 1].place > 0.1))));
+                let mut marked = 0;
+                for (k, r) in inside.iter().enumerate() {
+                    let to = inside.partition_point(|o| o.place <= r.place + 2.0 * em);
+                    if 1 + (steps[to] - steps[k + 1]) as usize >= CROWD {
+                        inside[marked.max(k)..to].iter().for_each(|o| self.solid[o.piece] = true);
+                        marked = to;
+                    }
                 }
             }
         }
@@ -666,7 +685,8 @@ impl<'a> Walker<'a> {
         self.over = if super::planted("keep_below") { Vec::new() } else { super::flat::opaque_pictures(self.doc, &ops, res) };
         self.walk(ops.clone(), res, ctm)?;
         self.plan = plan_page(&mut self.objs, self.boxes, self.page, self.whole_mode)?;
-        self.decide_clips();
+        self.spans = self.plan.lines.iter().map(reach_of).collect();
+        self.decide_clips()?;
         self.decide_pieces();
         self.collect = false;
         self.obj_no = 0;
@@ -684,27 +704,17 @@ impl<'a> Walker<'a> {
 
     fn walk(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
-        let mut gs = Gs {
-            ctm,
-            font: None,
-            fs: 0.0,
-            tc: 0.0,
-            tw: 0.0,
-            th: 1.0,
-            rise: 0.0,
-            tr: 0,
-            tl: 0.0,
-            clips: Vec::new(),
-            lw: 1.0,
-            fill: Paint::Plain,
-            stroke: Paint::Plain,
-            seen_through: false,
-        };
+        let mut gs =
+            Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0, clips: 0, lw: 1.0, fill: Paint::Plain, stroke: Paint::Plain, seen_through: false };
+        self.clips = Default::default();
         let mut stack: Vec<Gs> = Vec::new();
         let mut pend: Vec<Operation> = Vec::new();
         let mut clip = false;
         let mut i = 0;
         while i < ops.len() {
+            if self.clock.is_late() {
+                return unsure(crate::clean::limits::LATE);
+            }
             let op = &ops[i];
             let a = &op.operands;
             if !pend.is_empty()
@@ -752,7 +762,7 @@ impl<'a> Walker<'a> {
                     let b = self.do_bounds(&gs.ctm, x);
                     let words = !image && self.under.is_some() && target.is_some_and(|t| self.looked.inside(self.doc, t, 0).is_ok_and(|f| f.text));
                     if self.collect {
-                        self.seen(&gs.clips, &b);
+                        self.seen(gs.clips, &b);
                         if words {
                             self.under.iter_mut().for_each(|u| u.forms.push(b));
                         }
@@ -763,7 +773,7 @@ impl<'a> Walker<'a> {
                             continue;
                         }
                         let d = if super::planted("keep_place") { Some((0.0, 0.0)) } else { self.moves(&b)? };
-                        let Some(d) = d.filter(|d| self.unclipped(&gs.clips, &b, d)) else {
+                        let Some(d) = d.filter(|d| self.unclipped(gs.clips, &b, d)) else {
                             return unsure("a small picture beside a covered text");
                         };
                         if d != (0.0, 0.0) && !shift_last(&mut out, &gs.ctm, d) {
@@ -783,14 +793,14 @@ impl<'a> Walker<'a> {
                 }
                 "sh" => {
                     // a gradient fills what the clips leave open: one that reaches past a covered text on every side is the ground below it
-                    let open = self.open(&gs.clips);
+                    let open = self.open(gs.clips);
                     if !self.looked.gradient(self.doc, res, op) && meets(&open, self.boxes) {
                         return unsure("a gradient that may hold a picture under a box");
                     }
                     if self.collect {
                         // it has no end of its own: every clip around it cuts it
                         let everywhere = if super::planted("gradient_ends") { open } else { [-1e9, -1e9, 1e9, 1e9] };
-                        self.seen(&gs.clips, &everywhere);
+                        self.seen(gs.clips, &everywhere);
                     } else if self.spots().iter().map(|s| s.rect).chain(self.beside()).any(|s| meets(&open, std::slice::from_ref(&s)) && !holds(&open, &s, -EDGE)) {
                         return unsure("a gradient that may lie under a box");
                     }
@@ -800,7 +810,7 @@ impl<'a> Walker<'a> {
                         return unsure("a picture inside the instructions");
                     }
                     if self.collect {
-                        self.seen(&gs.clips, &bounds_of(&gs.ctm, 0.0, 0.0, 1.0, 1.0));
+                        self.seen(gs.clips, &bounds_of(&gs.ctm, 0.0, 0.0, 1.0, 1.0));
                     }
                 }
                 "m" | "l" | "re" | "c" | "v" | "y" | "h" | "W" | "W*" => {
@@ -814,10 +824,9 @@ impl<'a> Walker<'a> {
                     let paints = op.operator != "n";
                     if paints && self.collect {
                         if let Some(b) = path_bounds(&p, &gs.ctm, if matches!(op.operator.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*") { gs.lw } else { 0.0 }) {
-                            self.seen(&gs.clips, &b);
+                            self.seen(gs.clips, &b);
                             let (fills, strokes) = (!matches!(op.operator.as_str(), "S" | "s"), !matches!(op.operator.as_str(), "f" | "F" | "f*"));
-                            if (fills && gs.fill == Paint::Deep || strokes && gs.stroke == Paint::Deep) && self.boxes.iter().any(|x| over(&b, x) && over(&self.open(&gs.clips), x))
-                            {
+                            if (fills && gs.fill == Paint::Deep || strokes && gs.stroke == Paint::Deep) && self.boxes.iter().any(|x| over(&b, x) && over(&self.open(gs.clips), x)) {
                                 return unsure("a pattern under a box");
                             }
                         }
@@ -833,7 +842,6 @@ impl<'a> Walker<'a> {
                         let rect = clip_rect(&p, &gs.ctm);
                         if self.collect {
                             self.clip_rects.push(rect);
-                            self.clip_cut.push(false);
                         } else if rect.is_none() {
                             // a shape that is not a rectangle along the axes: kept when it is nowhere near a covered text
                             if let Some(b) = path_bounds(&p, &gs.ctm, 0.0) {
@@ -859,10 +867,11 @@ impl<'a> Walker<'a> {
                     let strokes = matches!(op.operator.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*");
                     let half = gs.lw * (gs.ctm[0] * gs.ctm[3] - gs.ctm[1] * gs.ctm[2]).abs().sqrt() / 2.0;
                     let brush = Brush { fills: paints && !matches!(op.operator.as_str(), "S" | "s"), strokes, half };
-                    let cut = if is_clip_only { p } else { self.cut_path(p, brush, &gs.ctm, &gs.clips)? };
+                    let cut = if is_clip_only { p } else { self.cut_path(p, brush, &gs.ctm, gs.clips)? };
                     out.extend(cut);
                     if let Some(id) = clip_id {
-                        gs.clips.push(id);
+                        let dropped = !self.collect && self.clip_drop.get(id).copied().unwrap_or(false);
+                        gs.clips = self.clips.add(gs.clips, id, self.clip_rects.get(id).copied().flatten(), dropped);
                     }
                 }
                 "gs" | "g" | "G" | "rg" | "RG" | "k" | "K" | "cs" | "CS" | "sc" | "SC" | "scn" | "SCN" => self.paint_state(op, res, &mut gs)?,
@@ -889,13 +898,9 @@ impl<'a> Walker<'a> {
     }
 
     /// Something visible was drawn here (page space): every clip in force that does not hold it wholly cuts something.
-    fn seen(&mut self, clips: &[usize], b: &Rect) {
-        for &id in clips {
-            if let Some(Some(r)) = self.clip_rects.get(id) {
-                if !holds(r, b, 0.0) {
-                    self.clip_cut[id] = true;
-                }
-            }
+    fn seen(&mut self, clips: usize, b: &Rect) {
+        if clips != 0 && !holds(self.clips.open(clips), b, 0.0) {
+            self.clip_seen.push((clips, *b));
         }
     }
 
@@ -920,34 +925,49 @@ impl<'a> Walker<'a> {
     /// After the first walk and the plan: which clips cut nothing that stays visible (they go), and which have an
     /// edge within an em of a covered letter. Letters of lines that are laid out anew do not count: they are written
     /// anew inside their column. Only what stays visible decides, never the covered text itself.
-    fn decide_clips(&mut self) {
-        let n = self.clip_rects.len();
-        self.clip_drop = vec![false; n];
-        self.clip_near = vec![false; n];
-        for id in 0..n {
-            let Some(r) = self.clip_rects[id] else { continue };
-            let mut cut = self.clip_cut[id];
-            for (k, o) in self.objs.iter().enumerate() {
-                if self.plan.touched.get(k).copied().unwrap_or(false) {
-                    continue;
-                }
-                for g in o.iter().filter(|g| !g.blank && !g.removed() && g.clips.contains(&id)) {
-                    let slack = 0.15 * (g.ab[3] - g.ab[1]);
-                    if !holds(&[r[0], r[1] - slack, r[2], r[3] + slack], &g.ab, 0.5) {
-                        cut = true;
-                    }
-                }
-            }
-            self.clip_drop[id] = !cut;
-            let edges = [[r[0], r[1], r[0], r[3]], [r[2], r[1], r[2], r[3]], [r[0], r[1], r[2], r[1]], [r[0], r[3], r[2], r[3]]];
-            self.clip_near[id] = !self.clip_drop[id]
-                && self.objs.iter().flatten().filter(|g| g.hit && g.clips.contains(&id)).any(|g| {
-                    let e = g.ab[3] - g.ab[1];
-                    let z = [g.ab[0] - e, g.ab[1] - e, g.ab[2] + e, g.ab[3] + e];
-                    let hit = edges.iter().any(|s| s[0] <= z[2] && s[2] >= z[0] && s[1] <= z[3] && s[3] >= z[1]);
-                    hit
-                });
+    fn decide_clips(&mut self) -> Result<(), Unsure> {
+        let clips = std::mem::take(&mut self.clips);
+        let mut drop: Vec<bool> = self.clip_rects.iter().map(Option::is_some).collect();
+        let mut near = vec![false; drop.len()];
+        let mut walk = clips.walk(|_, own| own.is_none());
+        for (at, b) in std::mem::take(&mut self.clip_seen) {
+            let cuts = |id: usize, r: &Rect| {
+                let cut = !holds(r, &b, 0.0);
+                drop[id] &= !cut;
+                cut
+            };
+            walk.each(at, cuts, |open| holds(open, &b, 0.0));
         }
+        let still = self.objs.iter().enumerate().filter(|(k, _)| !self.plan.touched.get(*k).copied().unwrap_or(false));
+        for g in still.flat_map(|(_, o)| o).filter(|g| !g.blank && !g.removed()) {
+            let slack = 0.15 * (g.ab[3] - g.ab[1]);
+            let held = |r: &Rect| holds(&[r[0], r[1] - slack, r[2], r[3] + slack], &g.ab, 0.5);
+            let cuts = |id: usize, r: &Rect| {
+                let cut = !held(r);
+                drop[id] &= !cut;
+                cut
+            };
+            walk.each(g.clips, cuts, held);
+            if walk.steps > CLIP_STEPS {
+                return unsure("more clips than can be followed");
+            }
+        }
+        let mut walk = clips.walk(|id, own| own.is_none() || drop[id]);
+        for g in self.objs.iter().flatten().filter(|g| g.hit) {
+            let e = g.ab[3] - g.ab[1];
+            let z = [g.ab[0] - e, g.ab[1] - e, g.ab[2] + e, g.ab[3] + e];
+            let meets = |id: usize, r: &Rect| {
+                let edges = [[r[0], r[1], r[0], r[3]], [r[2], r[1], r[2], r[3]], [r[0], r[1], r[2], r[1]], [r[0], r[3], r[2], r[3]]];
+                near[id] = edges.iter().any(|s| s[0] <= z[2] && s[2] >= z[0] && s[1] <= z[3] && s[3] >= z[1]);
+                near[id]
+            };
+            walk.each(g.clips, meets, |_| false);
+            if walk.steps > CLIP_STEPS {
+                return unsure("more clips than can be followed");
+            }
+        }
+        (self.clip_drop, self.clip_near) = (drop, near);
+        Ok(())
     }
 
     /// A path that is about to be painted. Straight lines and rectangles that run parallel to the page edges stay, but
@@ -955,7 +975,7 @@ impl<'a> Walker<'a> {
     /// cut back to the edge, one that reaches through on both sides stays with its ends on a grid (an underline or
     /// a frame has the width of the word it belongs to). Curves, many points and slanted lines go when they lie wholly
     /// under a box; one that crosses its edge makes the page "not sure".
-    fn cut_path(&mut self, ops: Vec<Operation>, brush: Brush, ctm: &Mat, clips: &[usize]) -> Result<Vec<Operation>, Unsure> {
+    fn cut_path(&mut self, ops: Vec<Operation>, brush: Brush, ctm: &Mat, clips: usize) -> Result<Vec<Operation>, Unsure> {
         if ops.is_empty() || self.boxes.is_empty() || super::planted("no_cut_paths") {
             return Ok(ops);
         }
@@ -1129,7 +1149,7 @@ impl<'a> Walker<'a> {
                 continue;
             }
             if !lines.is_empty() && !super::planted("exact_underline") {
-                match self.map_ends(&mut b, &lines, pi) {
+                match self.map_ends(&mut b, &lines)? {
                     None => continue,
                     // a path beside a changed line is always written anew: the same layout gives the same bytes
                     Some(_) => changed = true,
@@ -1185,8 +1205,7 @@ impl<'a> Walker<'a> {
             if p1 < l.plo || p0 > l.phi {
                 continue;
             }
-            let ends = l.bounds.iter().flat_map(|c| [c.0, c.1]).chain(l.runs.iter().flat_map(|r| [r.0, r.1, r.2, r.3]));
-            let (lo, hi) = ends.fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)));
+            let (lo, hi) = self.spans.get(i).copied().unwrap_or_else(|| reach_of(l));
             if x1 < lo - l.em || x0 > hi + l.em {
                 continue;
             }
@@ -1203,7 +1222,7 @@ impl<'a> Walker<'a> {
     /// border of a table cell, which the rows above and below have at the same place) belongs to the page and stays:
     /// how near a covered text it comes follows from the covered text. A small difference between an end and the
     /// letters it follows is the rounding of the program and goes. None when nothing of the path is left.
-    fn map_ends(&self, b: &mut Rect, lines: &[usize], me: usize) -> Option<bool> {
+    fn map_ends(&self, b: &mut Rect, lines: &[usize]) -> Result<Option<bool>, Unsure> {
         let mut changed = false;
         for &i in lines {
             let l = &self.plan.lines[i];
@@ -1213,14 +1232,12 @@ impl<'a> Walker<'a> {
             let (lo, hi) = (a.min(z), a.max(z));
             let across = if ax == 0 { b[3] - b[1] } else { b[2] - b[0] };
             let reach = if hi - lo < 0.15 * l.em && across > 0.6 * l.em { 0.35 * l.em } else { l.em };
+            self.gather_ends(i)?;
+            let ends = self.ends.borrow();
+            let others = ends.of.get(&i).map_or(&[][..], Vec::as_slice);
             let fixed = |e: f64| -> bool {
-                !super::planted("no_fixed_ends")
-                    && !self.among(i, e)
-                    && self.paths.iter().enumerate().any(|(j, q)| {
-                        let (q0, q1) = super::layout::along_range(q, l.dx, l.dy);
-                        let (p0, p1) = super::layout::along_range(q, -l.dy, l.dx);
-                        j != me && (p1 < l.plo || p0 > l.phi) && ((q0 - e).abs() <= SHARED || (q1 - e).abs() <= SHARED)
-                    })
+                let next = others.partition_point(|v| *v < e - SHARED);
+                !super::planted("no_fixed_ends") && !self.among(i, e) && others.get(next).is_some_and(|v| *v <= e + SHARED)
             };
             let f = |e: f64, other: f64| -> f64 {
                 for r in &l.runs {
@@ -1238,14 +1255,35 @@ impl<'a> Walker<'a> {
             };
             let (nlo, nhi) = (f(lo, hi), f(hi, lo));
             if hi - lo > 1e-6 && nhi < nlo + 1e-6 {
-                return None;
+                return Ok(None);
             }
             if (nlo - lo).abs() > 1e-9 || (nhi - hi).abs() > 1e-9 {
                 changed = true;
                 (b[ax], b[ax + 2]) = if s > 0.0 { (nlo, nhi) } else { (-nhi, -nlo) };
             }
         }
-        Some(changed)
+        Ok(Some(changed))
+    }
+
+    fn gather_ends(&self, line: usize) -> Result<(), Unsure> {
+        let mut ends = self.ends.borrow_mut();
+        if ends.of.contains_key(&line) {
+            return Ok(());
+        }
+        let l = &self.plan.lines[line];
+        let away = self.paths.iter().filter(|q| {
+            let (p0, p1) = super::layout::along_range(q, -l.dy, l.dx);
+            p1 < l.plo || p0 > l.phi
+        });
+        let mut v: Vec<f64> = away.map(|q| super::layout::along_range(q, l.dx, l.dy)).flat_map(|q| [q.0, q.1]).collect();
+        v.sort_by(f64::total_cmp);
+        v.dedup();
+        ends.held += v.len();
+        ends.of.insert(line, v);
+        if ends.held > PLACES_BESIDE_LINES {
+            return unsure("more drawings beside covered texts than can be compared");
+        }
+        Ok(())
     }
 
     /// Whether a place along a line lies among the letters of one of its groups.
@@ -1299,13 +1337,9 @@ impl<'a> Walker<'a> {
     }
 
     /// Whether no clip that stays has anything to do with a thing that moves.
-    fn unclipped(&self, clips: &[usize], b: &Rect, d: &(f64, f64)) -> bool {
+    fn unclipped(&self, clips: usize, b: &Rect, d: &(f64, f64)) -> bool {
         let to = [b[0] + d.0, b[1] + d.1, b[2] + d.0, b[3] + d.1];
-        *d == (0.0, 0.0)
-            || clips
-                .iter()
-                .filter(|c| !self.clip_drop.get(**c).copied().unwrap_or(false))
-                .all(|c| self.clip_rects.get(*c).copied().flatten().is_some_and(|r| holds(&r, b, 0.0) && holds(&r, &to, 0.0)))
+        *d == (0.0, 0.0) || self.clips.holds_what_stays(clips, b) && self.clips.holds_what_stays(clips, &to)
     }
 
     /// An instruction outside the text goes through as it is (marked content loses its text entries).
@@ -1711,7 +1745,7 @@ impl<'a> Walker<'a> {
                                         st,
                                         ctm: gs.ctm,
                                         ab,
-                                        clips: gs.clips.clone(),
+                                        clips: gs.clips,
                                     });
                                     fresh = false;
                                     carry = 0.0;
@@ -1782,6 +1816,40 @@ pub(super) fn covers_enough(a: &Rect, b: &Rect) -> bool {
     let (wa, ha) = (a[2] - a[0], a[3] - a[1]);
     let x_ok = if wa < 1e-6 { a[0] >= b[0] && a[0] <= b[2] } else { ox > 0.1 * wa };
     x_ok && oy > 0.2 * ha.max(1e-9)
+}
+
+#[derive(Default)]
+struct Ends {
+    of: HashMap<usize, Vec<f64>>,
+    held: usize,
+}
+
+fn reach_of(l: &super::layout::LineMap) -> (f64, f64) {
+    let ends = l.bounds.iter().flat_map(|c| [c.0, c.1]).chain(l.runs.iter().flat_map(|r| [r.0, r.1, r.2, r.3]));
+    ends.fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)))
+}
+
+fn sums(v: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut all = vec![0.0];
+    let mut at = 0.0;
+    all.extend(v.map(|x| {
+        at += x;
+        at
+    }));
+    all
+}
+
+fn one_after_another(v: impl Iterator<Item = (f64, f64)>) -> Vec<(f64, f64)> {
+    let mut v: Vec<(f64, f64)> = v.collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (a, z) in v {
+        match out.last_mut() {
+            Some(l) if a < l.1 => l.1 = l.1.max(z),
+            _ => out.push((a, z)),
+        }
+    }
+    out
 }
 
 fn rings_of(path: &[Operation], ctm: &Mat) -> Vec<Vec<(f64, f64)>> {

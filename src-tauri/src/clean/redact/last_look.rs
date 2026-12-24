@@ -25,7 +25,7 @@ fn made(content: &str) -> Vec<u8> {
 }
 
 fn look(source: &[u8], copy: &[u8], b: [f64; 4], way: Way) -> Option<&'static str> {
-    Gate::new(source, source).look(copy, &[Page { index: 0, boxes: vec![b], way }]).unwrap().first().map(|w| w.1)
+    Gate::new(source, source, Default::default()).look(copy, &[Page { index: 0, boxes: vec![b], way }]).unwrap().first().map(|w| w.1)
 }
 
 fn as_text() -> Way {

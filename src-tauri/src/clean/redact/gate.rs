@@ -1,5 +1,6 @@
 use super::content::{bounds_of, inverse, mul, Mat, Rect};
 use super::{pixels, rotation, shown_size, visible_box};
+use crate::clean::limits::Clock;
 use anyhow::{anyhow, bail, Result};
 use lopdf::{Document, ObjectId};
 use pdfium_render::prelude::*;
@@ -504,9 +505,10 @@ fn ink_left(b: &Before, now: &Sheet, img: &image::RgbImage, kept: &[Kept], moved
                 }
             }
         };
+        let near = |q: &Rect| q[0] * w <= s.inner.2 as f64 + 2.0 && q[2] * w >= s.inner.0 as f64 - 2.0 && q[1] * h <= s.inner.3 as f64 + 2.0 && q[3] * h >= s.inner.1 as f64 - 2.0;
         now.letters.iter().map(|l| &l.ink).chain(&now.gaps).filter(|q| crosses(q, &s.at)).for_each(|q| tell(q, 1.5, None));
         moved.iter().for_each(|q| tell(q, 1.0, None));
-        for (q, moved) in kept.iter().map(|k| (corners(&k.at), k.moved)) {
+        for (q, moved) in kept.iter().map(|k| (corners(&k.at), k.moved)).filter(|k| near(&k.0)) {
             let thin = ((q[2] - q[0]) * w).min((q[3] - q[1]) * h) <= 4.0;
             tell(&q, 1.0, if thin || moved { None } else { Some(most_common(&new, &q, w, h)) });
         }
@@ -535,8 +537,8 @@ fn ink_left(b: &Before, now: &Sheet, img: &image::RgbImage, kept: &[Kept], moved
 
 fn most_common(r: &Region, q: &Rect, w: f64, h: f64) -> [u8; 3] {
     let mut seen: BTreeMap<[u8; 3], (usize, [u8; 3])> = BTreeMap::new();
-    for y in (q[1] * h).floor() as i64..(q[3] * h).ceil() as i64 {
-        for x in (q[0] * w).floor() as i64..(q[2] * w).ceil() as i64 {
+    for y in ((q[1] * h).floor() as i64).max(r.y0)..((q[3] * h).ceil() as i64).min(r.y0 + r.h) {
+        for x in ((q[0] * w).floor() as i64).max(r.x0)..((q[2] * w).ceil() as i64).min(r.x0 + r.w) {
             if let Some(c) = r.at(x, y).filter(|c| !black(*c)) {
                 seen.entry(c.map(|v| v / 16)).or_insert((0, c)).0 += 1;
             }
@@ -705,12 +707,13 @@ fn picture_page(page: &PdfPage, boxes: &[[f64; 4]], burnt: bool) -> Result<Optio
 pub struct Gate<'a> {
     source: &'a [u8],
     flat: &'a [u8],
+    clock: Clock,
     seen: BTreeMap<usize, Before>,
 }
 
 impl<'a> Gate<'a> {
-    pub fn new(source: &'a [u8], flat: &'a [u8]) -> Self {
-        Gate { source, flat, seen: BTreeMap::new() }
+    pub fn new(source: &'a [u8], flat: &'a [u8], clock: Clock) -> Self {
+        Gate { source, flat, clock, seen: BTreeMap::new() }
     }
 
     pub fn look(&mut self, copy: &[u8], pages: &[Page]) -> Result<Vec<(usize, &'static str)>> {
@@ -718,6 +721,7 @@ impl<'a> Gate<'a> {
         let (source, flat) = (open(self.source)?, open(self.flat)?);
         let mut out = Vec::new();
         for p in pages.iter().filter(|p| !p.boxes.is_empty() || matches!(p.way, Way::Picture { .. })) {
+            self.clock.check()?;
             let page = page_of(&pdf, p.index)?;
             let wrong = match &p.way {
                 Way::Picture { burnt } => picture_page(&page, &p.boxes, *burnt)?,

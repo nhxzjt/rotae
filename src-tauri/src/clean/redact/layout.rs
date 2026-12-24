@@ -469,9 +469,9 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
     // the space of a font is known from the font only where a space of it stays on the page: a cut font lists the
     // letters it was made with, and when the only space of a font is in the covered text, its list says so
     if !super::planted("space_from_font") {
-        let kept: Vec<(Vec<u8>, u64)> = objs.iter().flatten().filter(|g| g.blank && !g.removed()).map(|g| (g.st.font.clone(), g.spw.to_bits())).collect();
+        let kept: std::collections::HashSet<(Vec<u8>, u64)> = objs.iter().flatten().filter(|g| g.blank && !g.removed()).map(|g| (g.st.font.clone(), g.spw.to_bits())).collect();
         for g in objs.iter_mut().flatten() {
-            if !kept.iter().any(|(f, w)| *f == g.st.font && *w == g.spw.to_bits()) {
+            if g.spw != 0.0 && !kept.contains(&(g.st.font.clone(), g.spw.to_bits())) {
                 g.spw = 0.0;
             }
         }
@@ -516,6 +516,9 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
                 } else {
                     break;
                 }
+            }
+            if line.len() > crate::clean::limits::LETTERS_ON_A_LINE && line.iter().any(|p| objs[p.o][p.k].hit) {
+                return unsure("more letters on a line with covered letters than can be laid out");
             }
             line.sort_by(|a, b| (a.along, a.o, a.k).partial_cmp(&(b.along, b.o, b.k)).unwrap_or(std::cmp::Ordering::Equal));
             lines.push(line);

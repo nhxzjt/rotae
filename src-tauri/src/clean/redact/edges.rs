@@ -114,3 +114,23 @@ fn a_picture_page_takes_no_turn_and_no_cut_from_the_group_of_pages() {
         assert!(super::gate::same_pages(&src, &o.pdf).is_ok(), "{key}");
     }
 }
+
+#[test]
+fn a_form_that_draws_its_letters_again_and_again_is_refused_before_it_is_unfolded() {
+    let made = |times: usize| {
+        let mut m = Maker::new();
+        let font = m.font;
+        let words = format!("BT /F1 12 Tf 72 300 Td ({}) Tj ET", "a".repeat(20_000));
+        let form = m.stream(
+            dictionary! {"Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 612.into(), 792.into()], "Resources" => dictionary! {"Font" => dictionary! {"F1" => font}}},
+            words,
+        );
+        m.page(&format!("BT /F1 12 Tf 72 700 Td (The Philby paper) Tj ET {}", "/X Do ".repeat(times)), dictionary! {"XObject" => dictionary! {"X" => form}});
+        let x = 72.0 + hw("The ", 12.0);
+        let page = crate::clean::CoverPage { page: 0, rects: vec![frac(x, 697.0, x + hw("Philby", 12.0), 710.0)] };
+        super::beside::try_whole_way("many-letters", &m.save(Dictionary::new()), vec![page], false)
+    };
+    assert!(made(1).is_ok());
+    let said = made(100).err().unwrap().to_string();
+    assert!(said.contains("more text on a page"), "{said}");
+}

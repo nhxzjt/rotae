@@ -10,6 +10,7 @@ mod bands;
 #[cfg(test)]
 mod beside;
 mod cff;
+mod clips;
 mod content;
 mod deep;
 #[cfg(test)]
@@ -51,6 +52,7 @@ mod wordlike;
 pub use find::elsewhere;
 pub use over::text_under_shapes;
 
+use crate::clean::limits::Clock;
 use anyhow::{anyhow, bail, Result};
 use content::{Mat, Rect, Walker, ID};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
@@ -583,7 +585,7 @@ struct Cut {
 
 /// Rewrites the instructions of one page and draws the cover last, outside every `q`, clip and transformation of
 /// the page. Err is the reason the page cannot be handled surely.
-fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool, feet: &gate::Feet) -> Result<Cut, String> {
+fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool, feet: &gate::Feet, clock: Clock) -> Result<Cut, String> {
     let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, soft, (pics, spots, gone_pictures, painted, kept)) = {
         let mut ops = content::decode(doc, pid).map_err(|e| e.0)?;
         if planted("stop_half") {
@@ -604,6 +606,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         }
         let mut w = Walker::new(doc, boxes, true, page, whole_mode);
         w.feet = feet.clone();
+        w.clock = clock;
         let new_ops = w.run(ops, &res, ID as Mat).map_err(|e| e.0)?;
         let soft = w.soft.first().cloned();
         let covers: Vec<[(f64, f64); 4]> = w.plan.covers.iter().map(|c| c.pts).collect();
@@ -771,7 +774,7 @@ fn text_left(copy: &[u8], index: usize, boxes: &[Rect], bands: &[Rect]) -> Resul
 
 /// The pages of the copy that do not look like those of the original or do not read like those of `flat` (the original
 /// with its annotations written into the pages), apart from those to pass over.
-fn changed_pages(d: &[u8], flat: &[u8], copy: &[u8], pass: impl Fn(usize) -> bool) -> Result<Vec<(usize, &'static str)>> {
+fn changed_pages(d: &[u8], flat: &[u8], copy: &[u8], clock: Clock, pass: impl Fn(usize) -> bool) -> Result<Vec<(usize, &'static str)>> {
     let pdfium = crate::engines::pdf::pdfium()?;
     let open = |b| pdfium.load_pdf_from_byte_slice(b, None).map_err(|e| anyhow!("{e}"));
     let (a, f, b) = (open(d)?, open(flat)?, open(copy)?);
@@ -780,6 +783,7 @@ fn changed_pages(d: &[u8], flat: &[u8], copy: &[u8], pass: impl Fn(usize) -> boo
         if pass(i) {
             continue;
         }
+        clock.check()?;
         // signs that a font has no letter for may be named in another way: letters and digits are compared
         let read = |p: &pdfium_render::prelude::PdfPage| -> Result<Vec<char>> {
             Ok(p.text().map_err(|e| anyhow!("{e}"))?.chars().iter().filter_map(|c| c.unicode_char()).filter(|c| c.is_ascii_alphanumeric()).collect())
@@ -816,6 +820,9 @@ fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64;
     if a.0 != b.0 || a.1 != b.1 {
         return false;
     }
+    if a.2 == b.2 {
+        return true;
+    }
     let (w, h) = (a.0 as i64, a.1 as i64);
     let boxes: Vec<(i64, i64, i64, i64)> = rects
         .iter()
@@ -824,6 +831,13 @@ fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64;
             (x0 as i64 - R - 1, y0 as i64 - R - 1, x1 as i64 + R + 1, y1 as i64 + R + 1)
         })
         .collect();
+    let mut passed = vec![false; (w * h) as usize];
+    for q in &boxes {
+        for y in q.1.max(0)..q.3.min(h) {
+            let row = (y * w) as usize;
+            passed[row + q.0.clamp(0, w) as usize..row + q.2.clamp(q.0.clamp(0, w), w) as usize].fill(true);
+        }
+    }
     let integral = |px: &[u8]| {
         let mut t = vec![0u32; ((w + 1) * (h + 1)) as usize];
         for y in 0..h {
@@ -843,10 +857,10 @@ fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64;
     let (ta, tb) = (integral(&a.2), integral(&b.2));
     for y in 0..h {
         for x in 0..w {
-            if boxes.iter().any(|q| x >= q.0 && x < q.2 && y >= q.1 && y < q.3) {
+            let i = (y * w + x) as usize;
+            if passed[i] {
                 continue;
             }
-            let i = (y * w + x) as usize;
             if (a.2[i] < 128 && !near(&tb, x, y)) || (b.2[i] < 128 && !near(&ta, x, y)) {
                 return false;
             }
@@ -993,6 +1007,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
     super::photos::change(&mut base, &|_| None)?;
     let pages = base.get_pages();
     let original = d;
+    let clock = Clock::new(pages.len(), req.iter().filter(|r| !r.rects.is_empty()).map(|r| r.page).collect::<std::collections::BTreeSet<_>>().len());
     // the line of every box, across the page as shown: what is covered with "Cover whole lines", and what is covered of a
     // page that becomes a picture
     let mut lines: std::collections::BTreeMap<usize, (Vec<Way>, Vec<[f64; 4]>)> = Default::default();
@@ -1055,6 +1070,10 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         if (asked.contains(&page) || layers.any) && flat::forms(&mut base, *pid, &layers) == Some(true) {
             gone.insert("what stood in layers that are switched off");
         }
+        if asked.contains(&page) {
+            super::limits::page(&base, *pid)?;
+        }
+        clock.check()?;
     }
     if !text {
         for no in pages.keys() {
@@ -1073,7 +1092,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
     // the copy is compared with the original without the marks that are left out (they are in the list of what went)
     let shown: Option<Vec<u8>> = if left.values().any(|v| !v.is_empty()) { Some(without_marks(d, &left)?) } else { None };
     let d = shown.as_deref().unwrap_or(d);
-    let mut last = gate::Gate::new(original, &flat_bytes);
+    let mut last = gate::Gate::new(original, &flat_bytes, clock);
     let (feet, no_feet) = (gate::touched(&flat_bytes, &drawn)?, gate::Feet::default());
     for _ in 0..MAX_PASSES {
         let mut doc = base.clone();
@@ -1085,19 +1104,21 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         let mut touched: std::collections::BTreeSet<ObjectId> = Default::default();
         let mut redo = false;
         for r in req.iter().filter(|r| !r.rects.is_empty()) {
+            clock.check()?;
             let Some(&pid) = pages.get(&(r.page as u32 + 1)) else { bail!("the page {} is not in the file", r.page + 1) };
             let geo = visible_box(&doc, pid).zip(rotation(&doc, pid));
             let boxes: Option<Vec<Rect>> = geo.and_then(|(v, rot)| r.rects.iter().map(|b| to_user(&v, rot, b)).collect());
             let kind = match (&forced.get(&r.page), &boxes) {
                 (Some(why), _) if !soft_pages.contains(&r.page) => Err((*why).clone()),
                 (None, None) | (Some(_), None) => Err("a page size or turn that cannot be read".to_string()),
-                (f, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines, feet.get(&r.page).unwrap_or(&no_feet)).map(|mut c| {
+                (f, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines, feet.get(&r.page).unwrap_or(&no_feet), clock).map(|mut c| {
                     if let Some(w) = f {
                         c.soft.get_or_insert_with(|| (*w).clone());
                     }
                     (c, bx.clone())
                 }),
             };
+            clock.check()?;
             match kind {
                 Ok((c, bx)) if c.soft.is_some() => {
                     // the layout worked, something else did not: the picture is of the NEW page, after the layout and with
@@ -1173,6 +1194,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             continue;
         }
         for (page, why) in &extra {
+            clock.check()?;
             let Some(&pid) = pages.get(&(*page as u32 + 1)) else { continue };
             to_picture(&mut doc, pid, d, *page, &[])?;
             gated.push(gate::Page { index: *page, boxes: Vec::new(), way: gate::Way::Picture { burnt: false } });
@@ -1203,6 +1225,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         // the check that runs every time: the copy is opened again and the text under each box is read
         let mut again = false;
         for c in &user_boxes {
+            clock.check()?;
             if let Some(why) = wrong_page(&out, d, &flat_bytes, &mut looks, c).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
                 forced.insert(c.page, format!("{why}, so it is a picture"));
                 again = true;
@@ -1214,7 +1237,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         let compare = true;
         if !again && compare {
             // the pages without a box must look and read as before
-            let changed = changed_pages(d, &flat_bytes, &out, |p| asked.contains(&p) || extra.contains_key(&p))
+            let changed = changed_pages(d, &flat_bytes, &out, clock, |p| asked.contains(&p) || extra.contains_key(&p))
                 .map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
             for (page, why) in changed {
                 extra.insert(page, why.into());
