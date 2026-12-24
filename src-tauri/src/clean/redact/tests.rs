@@ -29,7 +29,7 @@ struct Page {
 }
 
 /// Lines of untouched text that start at the same place: the page a line of a document stands on.
-const FILLERS: &str =
+pub(super) const FILLERS: &str =
     "BT /F1 12 Tf 72 100 Td (Dana sent the paper back) Tj ET BT /F1 12 Tf 72 80 Td (Mira signed it on Monday) Tj ET BT /F1 12 Tf 72 60 Td (after lunch today) Tj ET";
 
 /// A page with only the given instructions.
@@ -121,7 +121,7 @@ fn req(rects: Vec<[f64; 4]>) -> Vec<Request> {
     vec![Request { page: 0, rects, whole_lines: false }]
 }
 
-fn unpack(pdf: &[u8]) -> Vec<u8> {
+pub(super) fn unpack(pdf: &[u8]) -> Vec<u8> {
     let mut all = pdf.to_vec();
     if let Ok(doc) = Document::load_mem(pdf) {
         for o in doc.objects.values() {
@@ -141,12 +141,12 @@ fn dump(pdf: &[u8]) -> String {
     String::from_utf8_lossy(&d.get_page_content(id)).chars().take(400).collect()
 }
 
-fn has(hay: &[u8], needle: &[u8]) -> bool {
+pub(super) fn has(hay: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && hay.windows(needle.len()).any(|w| w == needle)
 }
 
 /// The word in a raw object: as written, as hex, and as UTF-16BE (plain and hex).
-fn raw_has(pdf: &[u8], word: &str) -> bool {
+pub(super) fn raw_has(pdf: &[u8], word: &str) -> bool {
     let all = unpack(pdf);
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
     let u16: Vec<u8> = word.encode_utf16().flat_map(|c| c.to_be_bytes()).collect();
@@ -157,7 +157,7 @@ fn raw_has(pdf: &[u8], word: &str) -> bool {
         || has(&all.to_ascii_uppercase(), hex(word.as_bytes()).to_ascii_uppercase().as_bytes())
 }
 
-fn pdfium_text(pdf: &[u8]) -> String {
+pub(super) fn pdfium_text(pdf: &[u8]) -> String {
     engine();
     let doc = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(pdf, None).unwrap();
     doc.pages().iter().map(|p| p.text().map(|t| t.chars().iter().filter_map(|c| c.unicode_char()).collect::<String>()).unwrap_or_default()).collect::<Vec<_>>().join("\n")
@@ -173,7 +173,7 @@ fn poppler_text(pdf: &[u8]) -> Option<String> {
 }
 
 /// Which of the checks still find the word in the copy (empty when it is gone for all of them).
-fn found_by(pdf: &[u8], word: &str) -> Vec<&'static str> {
+pub(super) fn found_by(pdf: &[u8], word: &str) -> Vec<&'static str> {
     let mut v = vec![];
     if pdfium_text(pdf).contains(word) {
         v.push("pdfium");
@@ -547,7 +547,7 @@ fn an_existing_file_is_never_replaced_and_no_temporary_file_stays() {
     assert!(!names.iter().any(|n| n.ends_with(".part") && n != "a-clean.part") && !bad.exists(), "{names:?}");
 }
 
-fn full_content(pdf: &[u8]) -> String {
+pub(super) fn full_content(pdf: &[u8]) -> String {
     let d = Document::load_mem(pdf).unwrap();
     let id = *d.get_pages().values().next().unwrap();
     String::from_utf8_lossy(&d.get_page_content(id)).into_owned()
@@ -1045,10 +1045,13 @@ fn a_covered_copy_passes_the_last_look_of_clean() {
 fn metadata_on_fonts_and_nested_parts_goes_too() {
     engine();
     let mut doc = Document::load_mem(&build(&page(LINE))).unwrap();
-    let about = |doc: &mut Document, what: &str| doc.add_object(lopdf::Stream::new(dictionary! { "Type" => "Metadata", "Subtype" => "XML" }, format!("<x:xmpmeta>{what}</x:xmpmeta>").into_bytes()).with_compression(false));
+    let about = |doc: &mut Document, what: &str| {
+        doc.add_object(lopdf::Stream::new(dictionary! { "Type" => "Metadata", "Subtype" => "XML" }, format!("<x:xmpmeta>{what}</x:xmpmeta>").into_bytes()).with_compression(false))
+    };
     let on_font = about(&mut doc, "ABOUT-FONT");
     let nested = about(&mut doc, "ABOUT-NESTED");
-    let fonts: Vec<_> = doc.objects.iter().filter(|(_, o)| o.as_dict().is_ok_and(|d| d.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Font"))).map(|(id, _)| *id).collect();
+    let fonts: Vec<_> =
+        doc.objects.iter().filter(|(_, o)| o.as_dict().is_ok_and(|d| d.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Font"))).map(|(id, _)| *id).collect();
     assert!(!fonts.is_empty());
     for id in fonts {
         let d = doc.get_object_mut(id).unwrap().as_dict_mut().unwrap();
@@ -1071,23 +1074,31 @@ fn metadata_on_fonts_and_nested_parts_goes_too() {
 fn public_files_are_covered_the_whole_way() {
     engine();
     let folder = std::env::var("ROTAE_PROOF").unwrap();
-    let (part, of) = std::env::var("ROTAE_PROOF_PART").ok().and_then(|p| p.split_once('/').map(|(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap()))).unwrap_or((1, 1));
+    let (part, of) =
+        std::env::var("ROTAE_PROOF_PART").ok().and_then(|p| p.split_once('/').map(|(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap()))).unwrap_or((1, 1));
     let mut files: Vec<_> = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "pdf")).collect();
     files.sort();
     let d = TestDir::new("redact-public-way");
-    let mut kept = 0;
+    let (mut kept, mut text) = (0, 0);
     for (n, f) in files.iter().enumerate().filter(|(n, _)| n % of == part - 1) {
-        let src = d.join(&format!("{n}.pdf"));
+        let src = d.join(format!("{n}.pdf"));
         std::fs::copy(f, &src).unwrap();
         let o = crate::clean::Options { pages: vec![crate::clean::CoverPage { page: 0, rects: vec![[0.35, 0.4, 0.3, 0.02]] }], ..Default::default() };
         match crate::clean::clean(&src, &o) {
             Ok(done) => {
                 kept += 1;
+                let name = f.file_name().unwrap().to_string_lossy().into_owned();
+                for p in done.covered.iter().flat_map(|c| &c.pages) {
+                    match &p.kind {
+                        Kind::Text { .. } => text += 1,
+                        Kind::Picture { reason } => println!("REAL picture {name} page {}: {reason}", p.page),
+                    }
+                }
                 let _ = std::fs::remove_file(done.output);
             }
             Err(e) => println!("REAL refused {}: {e:#}", f.file_name().unwrap().to_string_lossy()),
         }
         let _ = std::fs::remove_file(src);
     }
-    println!("REAL kept {kept} part {part}/{of}");
+    println!("REAL kept {kept} text {text} part {part}/{of}");
 }
