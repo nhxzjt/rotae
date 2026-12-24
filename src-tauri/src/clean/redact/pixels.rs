@@ -374,9 +374,7 @@ pub fn cut(doc: &mut Document, id: ObjectId, m: &Mat, spots: &[Spot]) -> Result<
 }
 
 /// A JPEG picture without what it carries besides the picture (the place and time of a photo, a small version of it,
-/// texts). None when it is not a JPEG or cannot be read as one.
-pub fn plain_jpeg(s: &Stream) -> Option<Vec<u8>> {
-    (filters(&s.dict) == [b"DCTDecode".to_vec()])
-        .then(|| crate::clean::pic::clean_jpeg(&s.content, &crate::clean::Options { remove_credentials: true, ..Default::default() }).ok())
-        .flatten()
+/// texts). None when it cannot be read as a JPEG.
+pub fn plain_jpeg(data: &[u8]) -> Option<Vec<u8>> {
+    crate::clean::pic::clean_jpeg(data, &crate::clean::Options { remove_credentials: true, ..Default::default() }).ok()
 }

@@ -3,6 +3,7 @@
 //! out again from what is still referenced, so earlier saves are not in it. Hidden layers are reported,
 //! not removed: the content under them is not told apart from the rest yet.
 
+use super::photos::{self, Packed};
 use super::{f, Options, Report};
 use anyhow::{bail, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
@@ -169,15 +170,6 @@ fn strip_code_actions(doc: &mut Document) {
     }
 }
 
-fn is_dct(s: &lopdf::Stream) -> bool {
-    s.dict.get(b"Subtype").ok().map(text).as_deref() == Some("Image")
-        && match s.dict.get(b"Filter") {
-            Ok(Object::Name(n)) => n == b"DCTDecode",
-            Ok(Object::Array(a)) => a.iter().any(|x| matches!(x, Object::Name(n) if n == b"DCTDecode")),
-            _ => false,
-        }
-}
-
 pub(super) fn is_local_path(u: &str) -> bool {
     let l = u.trim().to_ascii_lowercase();
     l.starts_with("file:") || l.starts_with("\\\\") || (l.len() > 2 && l.as_bytes()[1] == b':' && (l.as_bytes()[2] == b'\\' || l.as_bytes()[2] == b'/'))
@@ -249,17 +241,31 @@ pub fn read(d: &[u8]) -> Result<Report> {
     if piece > 0 {
         out.push(f("software", "Editing program data", format!("{piece} place(s) kept by the program that made the file"), true));
     }
-    let (mut photos, mut other_pics) = (Vec::new(), 0);
+    let (mut photos, mut other_pics, mut unread) = (Vec::new(), 0, 0);
     for o in doc.objects.values() {
         if let Object::Stream(s) = o {
-            if is_dct(s) {
-                if let Ok(r) = super::pic::read(&s.content) {
-                    photos.extend(r.findings.into_iter().filter(|x| x.kind != "credentials"));
+            let photo = match photos::packed(&doc, s) {
+                Packed::Jpeg(data, _) => Some(super::pic::read(&data).ok()),
+                Packed::Strange => Some(None),
+                Packed::No => None,
+            };
+            if let Some(read) = photo {
+                match read {
+                    Some(r) => photos.extend(r.findings.into_iter().filter(|x| x.kind != "credentials")),
+                    None => unread += 1,
                 }
             } else if s.dict.get(b"Subtype").ok().map(text).as_deref() == Some("Image") && format!("{:?}", s.dict.get(b"Filter").ok()).contains("JPXDecode") {
                 other_pics += 1;
             }
         }
+    }
+    if unread > 0 {
+        out.push(f(
+            "other",
+            "Photos that cannot be read",
+            format!("{unread} JPEG picture(s) inside are damaged or packed in a way that is not known; their details are not read"),
+            false,
+        ));
     }
     for x in photos {
         out.push(f(&x.kind, &format!("Photo inside: {}", x.label), x.detail, x.removable));
@@ -559,17 +565,7 @@ pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
         d.remove(b"PieceInfo");
     }
     // photos inside: their own details (position, camera) go the same way as in a loose picture
-    for obj in doc.objects.values_mut() {
-        if let Object::Stream(s) = obj {
-            if is_dct(s) {
-                if let Ok(c) = super::pic::clean(&s.content, &Options::default()) {
-                    let n = c.len();
-                    s.content = c;
-                    s.dict.set("Length", n as i64);
-                }
-            }
-        }
-    }
+    photos::change(&mut doc, &|d| super::pic::clean(d, &Options::default()).ok())?;
     doc.prune_objects();
     // the object count in the file follows the objects that are left
     doc.renumber_objects();

@@ -22,6 +22,8 @@ mod layout;
 mod lists;
 #[cfg(test)]
 mod parts;
+#[cfg(test)]
+mod photo;
 mod pixels;
 #[cfg(test)]
 mod proof;
@@ -138,7 +140,7 @@ const FORM_KEEP: &[&[u8]] = &[b"Type", b"Subtype", b"FormType", b"BBox", b"Matri
 /// the whole file, the title, the dates, a file identifier). The copy gets a new random identifier (a fixed one under
 /// test, so that copies can be compared byte for byte), an information dictionary with the producer only, no
 /// metadata streams, and only the catalog entries of a short list. Links, outline and structure go too: the result says so.
-fn finish_file(doc: &mut Document) -> Vec<String> {
+fn finish_file(doc: &mut Document) -> Result<Vec<String>> {
     let mut gone: Vec<String> = around(doc).into_iter().map(str::to_string).collect();
     if let Some(cat) = doc.trailer.get(b"Root").ok().and_then(|r| r.as_reference().ok()).and_then(|r| doc.get_object_mut(r).ok()).and_then(|o| o.as_dict_mut().ok()) {
         keep_only(cat, CATALOG_KEEP);
@@ -153,12 +155,7 @@ fn finish_file(doc: &mut Document) -> Vec<String> {
         match o {
             Object::Dictionary(d) if d.get(b"Type").is_ok_and(|t| matches!(t.as_name(), Ok(b"Page" | b"Pages"))) => keep_only(d, PAGE_KEEP),
             Object::Stream(s) => match s.dict.get(b"Subtype").and_then(|t| t.as_name()) {
-                Ok(b"Image") => {
-                    keep_only(&mut s.dict, PICTURE_KEEP);
-                    if let Some(plain) = pixels::plain_jpeg(s) {
-                        s.set_content(plain);
-                    }
-                }
+                Ok(b"Image") => keep_only(&mut s.dict, PICTURE_KEEP),
                 Ok(b"Form") => keep_only(&mut s.dict, FORM_KEEP),
                 _ => {
                     s.dict.remove(b"Metadata");
@@ -168,6 +165,7 @@ fn finish_file(doc: &mut Document) -> Vec<String> {
             _ => {}
         }
     }
+    super::photos::change(doc, &pixels::plain_jpeg)?;
     let about: std::collections::BTreeSet<_> =
         doc.objects.iter().filter(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Metadata"))).map(|(id, _)| *id).collect();
     for o in doc.objects.values_mut() {
@@ -193,7 +191,7 @@ fn finish_file(doc: &mut Document) -> Vec<String> {
     doc.trailer
         .set("ID", Object::Array(vec![Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal), Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal)]));
     gone.push("the document information (title, author, dates)".to_string());
-    gone
+    Ok(gone)
 }
 
 fn plain_values(doc: &mut Document) {
@@ -877,6 +875,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
     }
     plain_values(&mut base);
     unshare_pages(&mut base)?;
+    super::photos::change(&mut base, &|_| None)?;
     let pages = base.get_pages();
     // the line of every box, across the page as shown: what is covered with "Cover whole lines", and what is covered of a
     // page that becomes a picture
@@ -1046,7 +1045,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             done.push(PageOutcome { page: page + 1, kind: Kind::Picture { reason: format!("{why}; there is no box on this page") } });
         }
         let mut removed: Vec<String> = gone.iter().map(|g| g.to_string()).collect();
-        removed.extend(finish_file(&mut doc));
+        removed.extend(finish_file(&mut doc)?);
         // the fonts are cut down to what the document still shows
         let pictures = fontall::cut_all(&mut doc, &touched);
         if !pictures.is_empty() {

@@ -10,6 +10,7 @@ mod av;
 mod ocr;
 mod office;
 mod pdf;
+mod photos;
 mod pic;
 mod pkgcheck;
 pub mod redact;
