@@ -1007,7 +1007,7 @@ fn a_font_without_an_object_of_its_own_is_cut_too() {
 #[test]
 fn a_copy_of_pictures_has_no_text_at_all() {
     let o = redact_as(&build(&page(LINE)), &[Request { page: 0, rects: vec![secret_box()], whole_lines: true }], false).unwrap();
-    assert!(kind_is_picture(&o, "every page of this copy is a picture"), "{:?}", o.pages);
+    assert!(kind_is_picture(&o, "there is a box on it"), "{:?}", o.pages);
     assert_eq!(pdfium_text(&o.pdf).trim(), "");
     let g = render_grey(&o.pdf, 0).unwrap();
     let (_, y0, _, y1) = crate::engines::image::pixel_box(&secret_box(), g.0 as f64, g.1 as f64);
@@ -1026,6 +1026,7 @@ fn the_notes_after_a_copy_name_pages_reasons_and_what_went() {
         ],
         removed: vec!["the links".into(), "attached files".into()],
         unread: vec![3, 5],
+        told: None,
     };
     assert_eq!(
         w.notes(),
@@ -1045,7 +1046,7 @@ fn a_covered_copy_passes_the_last_look_of_clean() {
     let src = d.join("a.pdf");
     std::fs::write(&src, build(&page(LINE))).unwrap();
     let o = crate::clean::Options { pages: vec![crate::clean::CoverPage { page: 0, rects: vec![secret_box()] }], ..Default::default() };
-    let done = crate::clean::clean(&src, &o).unwrap();
+    let done = crate::clean::clean_as(&src, &o, true).unwrap();
     assert!(done.after.findings.iter().all(|f| !f.removable), "{:?}", done.after.findings);
     assert!(pdfium_text(&std::fs::read(&done.output).unwrap()).contains("Omega"));
 }
@@ -1071,7 +1072,7 @@ fn metadata_on_fonts_and_nested_parts_goes_too() {
     let src = d.join("a.pdf");
     doc.save(&src).unwrap();
     let o = crate::clean::Options { pages: vec![crate::clean::CoverPage { page: 0, rects: vec![secret_box()] }], ..Default::default() };
-    let done = crate::clean::clean(&src, &o).unwrap();
+    let done = crate::clean::clean_as(&src, &o, true).unwrap();
     let copy = std::fs::read(&done.output).unwrap();
     assert!(pdfium_text(&copy).contains("Omega"));
     let left = Document::load_mem(&copy).unwrap();

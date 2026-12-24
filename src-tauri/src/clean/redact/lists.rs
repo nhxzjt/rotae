@@ -309,6 +309,20 @@ pub fn reach(doc: &Document, from: ObjectId) -> BTreeSet<ObjectId> {
     seen
 }
 
+pub fn everything_from(doc: &Document, from: &Object) -> BTreeSet<ObjectId> {
+    let mut todo = Vec::new();
+    refs(from, &[], &mut todo);
+    let mut seen: BTreeSet<ObjectId> = todo.iter().copied().collect();
+    while let Some(id) = todo.pop() {
+        let mut r = Vec::new();
+        if let Ok(o) = doc.get_object(id) {
+            refs(o, &[], &mut r);
+        }
+        todo.extend(r.into_iter().filter(|r| seen.insert(*r)));
+    }
+    seen
+}
+
 /// The fonts that a page leads to.
 pub fn fonts_of(doc: &Document, pid: ObjectId) -> BTreeSet<ObjectId> {
     let font = |d: &Dictionary| d.get(b"Type").is_ok_and(|o| o.as_name().ok() == Some(b"Font")) || d.has(b"BaseFont") || d.has(b"CharProcs");

@@ -80,8 +80,7 @@ pub struct Options {
     pub whole_lines: bool,
 }
 
-/// Whether covered pages of a PDF stay text. While this is false every page of a covered copy is a picture.
-const COVERED_PAGES_STAY_TEXT: bool = true;
+const COVERED_PAGES_STAY_TEXT: bool = false;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Done {
@@ -309,6 +308,10 @@ pub fn read(p: &Path) -> Result<Report> {
 
 /// Writes a clean copy next to the original and proves it by reading the copy again.
 pub fn clean(p: &Path, o: &Options) -> Result<Done> {
+    clean_as(p, o, COVERED_PAGES_STAY_TEXT)
+}
+
+fn clean_as(p: &Path, o: &Options, text: bool) -> Result<Done> {
     let before = read(p)?;
     let out = crate::naming::out_path(p, Some("Clean"), &ext(p));
     let mut o = o.clone();
@@ -321,7 +324,7 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
     let on_pages = ext(p) == "pdf" && o.pages.iter().any(|g| !g.rects.is_empty());
     let req: Vec<redact::Request> =
         o.pages.iter().filter(|g| on_pages && !g.rects.is_empty()).map(|g| redact::Request { page: g.page, rects: g.rects.clone(), whole_lines: o.whole_lines }).collect();
-    let pages_covered = if on_pages { Some(redact::redact_to_file(p, &out, &req, COVERED_PAGES_STAY_TEXT)?) } else { None };
+    let pages_covered = if on_pages { Some(redact::redact_to_file(p, &out, &req, text)?) } else { None };
     let result = (|| -> Result<()> {
         if on_pages {
             return Ok(());

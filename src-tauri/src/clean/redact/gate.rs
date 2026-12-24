@@ -55,7 +55,7 @@ pub fn page_of<'a>(pdf: &PdfDocument<'a>, index: usize) -> Result<PdfPage<'a>> {
     pdf.pages().get(index as PdfPageIndex).map_err(|_| anyhow!("page {} of this PDF cannot be opened, so no copy was made", index + 1))
 }
 
-fn quarter_turns(page: &PdfPage) -> i64 {
+pub fn quarter_turns(page: &PdfPage) -> i64 {
     match page.rotation() {
         Ok(PdfPageRenderRotation::Degrees90) => 90,
         Ok(PdfPageRenderRotation::Degrees180) => 180,
@@ -135,7 +135,7 @@ pub struct Sheet {
     gaps: Vec<Rect>,
 }
 
-fn shown_place(page: &PdfPage) -> Result<Mat> {
+pub fn shown_place(page: &PdfPage) -> Result<Mat> {
     const FAR: i32 = 1_000_000;
     const STEP: f32 = 1000.0;
     let big = PdfRenderConfig::new().set_target_size(FAR, FAR);

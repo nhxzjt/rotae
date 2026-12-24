@@ -46,19 +46,19 @@ pub(super) fn program_of(d: Vec<u8>) -> Vec<u8> {
 
 /// What a file is made with.
 #[derive(Default, Clone, Copy)]
-struct Kind2 {
+pub(super) struct Kind2 {
     /// The second font (two-byte codes) cannot be cut.
-    odd: bool,
+    pub(super) odd: bool,
     /// Page 2 shows a letter with the second font.
-    again: bool,
+    pub(super) again: bool,
     /// The program is of a kind that cannot be cut.
-    type1: bool,
+    pub(super) type1: bool,
     /// The program is a Type 1 program that holds the letters of the document and no other, as TeX embeds them.
-    tex: bool,
+    pub(super) tex: bool,
     /// The fonts are not in the file, and all letters are in the plain one.
-    outside: bool,
+    pub(super) outside: bool,
     /// The font is chosen before the text object, without a `q` around it.
-    loose: bool,
+    pub(super) loose: bool,
 }
 
 const SIZE: f64 = 12.0;
@@ -168,7 +168,7 @@ impl Maker {
 }
 
 /// The file with a name in it: capital letters of the name come out in the second font. The box over the name.
-fn file(name: &str, kind: Kind2) -> (Vec<u8>, Vec<[f64; 4]>) {
+pub(super) fn file(name: &str, kind: Kind2) -> (Vec<u8>, Vec<[f64; 4]>) {
     let mut m = Maker {
         doc: Document::with_version("1.5"),
         res: [Dictionary::new(), Dictionary::new()],
@@ -278,7 +278,7 @@ fn a_type_1_program_keeps_nothing_that_only_the_name_needed() {
 }
 
 /// Whether the outline of a letter stands in some font program of a file.
-fn holds_outline(pdf: &[u8], c: u8) -> bool {
+pub(super) fn holds_outline(pdf: &[u8], c: u8) -> bool {
     let n = fontcut::outline_of(c as usize);
     Document::load_mem(pdf)
         .unwrap()

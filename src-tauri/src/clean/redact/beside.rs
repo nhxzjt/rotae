@@ -1,6 +1,6 @@
 use super::tests::{engine, frac, full_content, has, hw, pdfium_text, raw_has, unpack, FILLERS, H, W};
 use super::*;
-use crate::clean::{clean, CoverPage, Options};
+use crate::clean::{clean, clean_as, CoverPage, Options};
 use crate::testdir::TestDir;
 use lopdf::dictionary;
 
@@ -55,9 +55,16 @@ impl Maker {
         id
     }
 
-    pub fn save(mut self, catalog: Dictionary) -> Vec<u8> {
+    pub fn save(self, catalog: Dictionary) -> Vec<u8> {
+        self.save_with(catalog, Dictionary::new())
+    }
+
+    pub fn save_with(mut self, catalog: Dictionary, mut tree: Dictionary) -> Vec<u8> {
         let kids: Vec<Object> = self.pages.iter().map(|p| (*p).into()).collect();
-        self.doc.objects.insert(self.tree, Object::Dictionary(dictionary! {"Type" => "Pages", "Count" => kids.len() as i64, "Kids" => kids}));
+        tree.set("Type", "Pages");
+        tree.set("Count", kids.len() as i64);
+        tree.set("Kids", kids);
+        self.doc.objects.insert(self.tree, Object::Dictionary(tree));
         let mut cat = catalog;
         cat.set("Type", "Catalog");
         cat.set("Pages", self.tree);
@@ -100,11 +107,16 @@ impl Copy {
 }
 
 pub(super) fn try_whole_way(name: &str, pdf: &[u8], pages: Vec<CoverPage>, whole_lines: bool) -> anyhow::Result<Copy> {
+    try_way(name, pdf, pages, whole_lines, true)
+}
+
+pub(super) fn try_way(name: &str, pdf: &[u8], pages: Vec<CoverPage>, whole_lines: bool, text: bool) -> anyhow::Result<Copy> {
     engine();
     let d = TestDir::new(&format!("beside-{name}"));
     let src = d.join("a.pdf");
     std::fs::write(&src, pdf).unwrap();
-    let done = clean(&src, &Options { pages, whole_lines, ..Default::default() })?;
+    let options = Options { pages, whole_lines, ..Default::default() };
+    let done = if text { clean_as(&src, &options, true) } else { clean(&src, &options) }?;
     let pdf = std::fs::read(&done.output).unwrap();
     Ok(Copy { pdf, done })
 }

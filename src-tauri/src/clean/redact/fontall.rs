@@ -473,6 +473,10 @@ fn new_codes(parts: Vec<Object>, r: &Recode, kern: f64) -> Result<Vec<Object>, S
 fn kin(doc: &Document, fonts: &BTreeSet<ObjectId>, touched: BTreeSet<ObjectId>) -> BTreeSet<ObjectId> {
     let name = |f: ObjectId| doc.get_dictionary(f).ok().and_then(|d| d.get(b"BaseFont").ok()).map(|o| name_of(o).to_vec()).filter(|n| !n.is_empty());
     let all: Vec<(ObjectId, BTreeSet<ObjectId>, Option<Vec<u8>>)> = fonts.union(&touched).map(|f| (*f, lists::reach(doc, *f), name(*f))).collect();
+    let programs = |a: &BTreeSet<ObjectId>| -> BTreeSet<u64> {
+        a.iter().filter_map(|id| doc.get_object(*id).ok()?.as_stream().ok()).filter(|s| super::hidden::is_font_file(s)).filter_map(|s| super::ties::stream_key(doc, s)).collect()
+    };
+    let bytes: Vec<BTreeSet<u64>> = all.iter().map(|a| programs(&a.1)).collect();
     let mut out = touched;
     if super::planted("no_kin") {
         return out;
@@ -481,6 +485,8 @@ fn kin(doc: &Document, fonts: &BTreeSet<ObjectId>, touched: BTreeSet<ObjectId>) 
         let n = out.len();
         let parts: BTreeSet<ObjectId> = all.iter().filter(|a| out.contains(&a.0)).flat_map(|a| a.1.iter().copied()).collect();
         let names: BTreeSet<&Vec<u8>> = all.iter().filter(|a| out.contains(&a.0)).filter_map(|a| a.2.as_ref()).collect();
+        let same: BTreeSet<u64> = all.iter().zip(&bytes).filter(|(a, _)| out.contains(&a.0)).flat_map(|(_, b)| b.iter().copied()).collect();
+        out.extend(all.iter().zip(&bytes).filter(|(_, b)| b.iter().any(|k| same.contains(k))).map(|(a, _)| a.0));
         out.extend(all.iter().filter(|a| a.1.iter().any(|p| parts.contains(p)) || a.2.as_ref().is_some_and(|x| names.contains(x))).map(|a| a.0));
         if out.len() == n {
             return out;

@@ -152,3 +152,13 @@ pub fn over_letters(pdfs: &[&[u8]], index: usize, asked: &[[f64; 4]]) -> Result<
     }
     Ok(out)
 }
+
+pub type SizeInPoints = (f64, f64);
+
+pub fn things_under(pdf: &[u8], index: usize, bars: &[[f64; 4]]) -> Result<(Vec<[f64; 4]>, SizeInPoints)> {
+    let s = shown(pdf, index)?;
+    let (w, h) = s.size;
+    let share = |r: &Rect| [r[0] / w, r[1] / h, r[2] / w, r[3] / h];
+    let meets = |r: &[f64; 4]| bars.iter().any(|b| r[0] < b[0] + b[2] && r[2] > b[0] && r[1] < b[1] + b[3] && r[3] > b[1]);
+    Ok((s.letters.iter().map(|l| &l.ink).chain(&s.things).map(share).filter(meets).collect(), s.size))
+}

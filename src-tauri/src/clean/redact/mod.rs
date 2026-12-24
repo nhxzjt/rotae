@@ -1,7 +1,6 @@
 //! Covering areas of a PDF so that what lay under them is taken out of the file, not painted over.
 //!
-//! The rest of a page stays real text. A page that cannot be handled surely becomes a picture (only that page), and
-//! the report says which pages and why. Nothing here ever says the file is "safe": it lists what was removed, what was
+//! Nothing here ever says the file is "safe": it lists what was removed, what was
 //! looked into and what was not. The words under a box are held in memory only and never go into an error or a log.
 
 #[cfg(test)]
@@ -9,6 +8,7 @@ mod attack;
 mod bands;
 #[cfg(test)]
 mod beside;
+mod burnt;
 mod cff;
 mod clips;
 mod content;
@@ -27,9 +27,11 @@ mod fontcut;
 mod gate;
 #[cfg(test)]
 mod heavy;
+mod hidden;
 #[cfg(test)]
 mod last_look;
 mod layout;
+mod links;
 mod lists;
 #[cfg(test)]
 mod names;
@@ -42,13 +44,20 @@ mod photo;
 mod pixels;
 #[cfg(test)]
 mod proof;
+mod seal;
+#[cfg(test)]
+mod sealed;
 mod settle;
 mod shapes;
+#[cfg(test)]
+mod shared;
+mod shot;
 #[cfg(test)]
 mod sources;
 mod std14;
 #[cfg(test)]
 mod tests;
+mod ties;
 mod type1;
 #[cfg(test)]
 mod wordlike;
@@ -107,6 +116,7 @@ pub struct Outcome {
     /// What the copy no longer holds of the file around the pages (links, outline, structure, document information).
     pub removed: Vec<String>,
     pub unread: Vec<usize>,
+    pub told: Option<burnt::Told>,
 }
 
 // Faults planted by the tests, to see that each check really goes red. Always off outside tests.
@@ -950,11 +960,15 @@ pub struct Written {
     /// What of the rest of the file is not in the copy.
     pub removed: Vec<String>,
     pub unread: Vec<usize>,
+    pub told: Option<burnt::Told>,
 }
 
 impl Written {
     /// What the person is told, one line each.
     pub fn notes(&self) -> Vec<String> {
+        if let Some(told) = &self.told {
+            return told.notes(self);
+        }
         let mut out = Vec::new();
         let list = |v: &[usize]| v.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
         let text: Vec<usize> = self.pages.iter().filter(|p| matches!(p.kind, Kind::Text { .. })).map(|p| p.page).collect();
@@ -996,9 +1010,13 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
     redact_as(d, req, true)
 }
 
-/// As `redact`; without `text` every page of the copy becomes a picture.
+#[cfg(test)]
 pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
-    covered_copy(d, req, text).map_err(|e| said(e, UNREAD))
+    redact_through(d, req, text, &mut Ok)
+}
+
+fn redact_through(d: &[u8], req: &[Request], text: bool, back: burnt::Back) -> Result<Outcome> {
+    if text { covered_copy(d, req) } else { burnt::copy(d, req, back) }.map_err(|e| said(e, UNREAD))
 }
 
 const UNREAD: &str = "this PDF could not be read to its end, so no copy was made";
@@ -1012,7 +1030,7 @@ fn said(e: anyhow::Error, or: &'static str) -> anyhow::Error {
     anyhow!(or)
 }
 
-fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
+fn opened(d: &[u8]) -> Result<Document> {
     let mut base = Document::load_mem(d).map_err(|_| anyhow!(UNREAD))?;
     if base.is_encrypted() {
         bail!("this PDF is protected with a password; Clean cannot cover parts of it");
@@ -1028,13 +1046,10 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         gate::same_reading(d, &base)?;
     }
     super::photos::change(&mut base, &|_| None)?;
-    let pages = base.get_pages();
-    let original = d;
-    let clock = Clock::new(pages.len(), req.iter().filter(|r| !r.rects.is_empty()).map(|r| r.page).collect::<std::collections::BTreeSet<_>>().len());
-    // the line of every box, across the page as shown: what is covered with "Cover whole lines", and what is covered of a
-    // page that becomes a picture
-    let mut lines: std::collections::BTreeMap<usize, (Vec<Way>, Vec<[f64; 4]>)> = Default::default();
-    // one request for a page
+    Ok(base)
+}
+
+fn merged(req: &[Request]) -> Vec<Request> {
     let mut asked: Vec<Request> = Vec::new();
     for r in req {
         match asked.iter_mut().find(|a| a.page == r.page) {
@@ -1045,6 +1060,18 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             None => asked.push(r.clone()),
         }
     }
+    asked
+}
+
+fn covered_copy(d: &[u8], req: &[Request]) -> Result<Outcome> {
+    let mut base = opened(d)?;
+    let pages = base.get_pages();
+    let original = d;
+    let clock = Clock::new(pages.len(), req.iter().filter(|r| !r.rects.is_empty()).map(|r| r.page).collect::<std::collections::BTreeSet<_>>().len());
+    // the line of every box, across the page as shown: what is covered with "Cover whole lines", and what is covered of a
+    // page that becomes a picture
+    let mut lines: std::collections::BTreeMap<usize, (Vec<Way>, Vec<[f64; 4]>)> = Default::default();
+    let asked = merged(req);
     for r in &asked {
         let Some(&pid) = pages.get(&(r.page as u32 + 1)) else { continue };
         let Some((v, rot)) = visible_box(&base, pid).zip(rotation(&base, pid)) else { continue };
@@ -1097,17 +1124,6 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             super::limits::page(&base, *pid)?;
         }
         clock.check()?;
-    }
-    if !text {
-        for no in pages.keys() {
-            let page = *no as usize - 1;
-            let why = "every page of this copy is a picture".to_string();
-            if asked.contains(&page) {
-                forced.insert(page, why);
-            } else {
-                extra.insert(page, why);
-            }
-        }
     }
     let covered: Vec<ObjectId> = asked.iter().filter_map(|p| pages.get(&(*p as u32 + 1)).copied()).collect();
     shapes::part(&mut base, &covered, clock)?;
@@ -1288,7 +1304,7 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         if !again {
             done.sort_by_key(|p| p.page);
             let unread = dark.into_iter().filter(|n| !done.iter().any(|p| p.page == *n && matches!(p.kind, Kind::Picture { .. }))).collect();
-            return Ok(Outcome { pdf: out, pages: done, removed, unread });
+            return Ok(Outcome { pdf: out, pages: done, removed, unread, told: None });
         }
     }
     bail!("the copy could not be made reliable, so none was written")
@@ -1302,25 +1318,19 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
         bail!("a file with the name of the copy exists already; it was not replaced");
     }
     let d = std::fs::read(src)?;
-    let o = redact_as(&d, req, text)?;
     let dir = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let stem = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut tmp = None;
-    for k in 0..50u32 {
-        let t = dir.join(format!(".{stem}.{}-{k}.part", std::process::id()));
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
-            Ok(f) => {
-                tmp = Some((t, f));
-                break;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => bail!(UNSAVED),
-        }
+    let part = Part::new(dir, &stem)?;
+    let mut on_disk = |bytes: Vec<u8>| part.write(&bytes).and_then(|_| std::fs::read(&part.0)).map_err(|_| anyhow!(UNSAVED));
+    let o = redact_through(&d, req, text, &mut on_disk)?;
+    if text {
+        on_disk(o.pdf.clone())?;
     }
-    let Some((t, mut f)) = tmp else { bail!("the copy could not be saved: no free temporary name") };
-    let done = f.write_all(&o.pdf).and_then(|_| f.sync_all());
-    drop(f);
-    let moved = done.and_then(|_| std::fs::hard_link(&t, out)).or_else(|e| {
+    let done = std::fs::read(&part.0).map_err(|_| anyhow!(UNSAVED))?;
+    if done != o.pdf {
+        bail!(UNSAVED);
+    }
+    let moved = std::fs::hard_link(&part.0, out).or_else(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             return Err(e);
         }
@@ -1330,14 +1340,42 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
             let _ = std::fs::remove_file(out);
         })
     });
-    let _ = std::fs::remove_file(&t);
+    drop(part);
     if let Err(e) = moved {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             bail!("a file with the name of the copy exists already; it was not replaced");
         }
         bail!(UNSAVED);
     }
-    Ok(Written { pages: o.pages, removed: o.removed, unread: o.unread })
+    Ok(Written { pages: o.pages, removed: o.removed, unread: o.unread, told: o.told })
+}
+
+struct Part(std::path::PathBuf);
+
+impl Part {
+    fn new(dir: &Path, stem: &str) -> Result<Part> {
+        for k in 0..50u32 {
+            let t = dir.join(format!(".{stem}.{}-{k}.part", std::process::id()));
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
+                Ok(_) => return Ok(Part(t)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => bail!(UNSAVED),
+            }
+        }
+        bail!("the copy could not be saved: no free temporary name")
+    }
+
+    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(&self.0)?;
+        f.write_all(bytes).and_then(|_| f.sync_all())
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 const W_DEFAULT: f64 = 612.0;
