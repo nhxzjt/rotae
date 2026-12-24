@@ -1334,15 +1334,15 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
     let dir = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let stem = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     drop(Part::new(dir, &stem)?);
-    let unchecked = Part(crate::naming::temp_file("part"));
-    let mut on_disk = |bytes: Vec<u8>| unchecked.write(&bytes).and_then(|_| std::fs::read(&unchecked.0)).map_err(|_| anyhow!(UNSAVED));
+    let unchecked = Part::unchecked()?;
+    let mut on_disk = |bytes: Vec<u8>| unchecked.saved(&bytes);
     let o = redact_through(&d, req, text, &mut on_disk)?;
     drop(unchecked);
     let part = Part::new(dir, &stem)?;
-    if part.write(&o.pdf).and_then(|_| std::fs::read(&part.0)).map_err(|_| anyhow!(UNSAVED))? != o.pdf {
+    if part.saved(&o.pdf)? != o.pdf {
         bail!(UNSAVED);
     }
-    let moved = std::fs::hard_link(&part.0, out).or_else(|e| {
+    let moved = std::fs::hard_link(&part.path, out).or_else(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             return Err(e);
         }
@@ -1372,15 +1372,31 @@ fn clear_parts(dir: &Path, stem: &str) {
     }
 }
 
-struct Part(std::path::PathBuf);
+struct Part {
+    path: std::path::PathBuf,
+    file: std::fs::File,
+}
+
+fn open_new(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut how = std::fs::OpenOptions::new();
+    how.read(true).write(true).create_new(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+        use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_FLAG_DELETE_ON_CLOSE};
+        how.access_mode(GENERIC_READ | GENERIC_WRITE | DELETE).custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
+    }
+    how.open(path)
+}
 
 impl Part {
     fn new(dir: &Path, stem: &str) -> Result<Part> {
         clear_parts(dir, stem);
         for k in 0..50u32 {
-            let t = dir.join(format!(".{stem}.{}-{k}.part", std::process::id()));
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
-                Ok(_) => return Ok(Part(t)),
+            let path = dir.join(format!(".{stem}.{}-{k}.part", std::process::id()));
+            match open_new(&path) {
+                Ok(file) => return Ok(Part { path, file }),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(_) => bail!(UNSAVED),
             }
@@ -1388,16 +1404,23 @@ impl Part {
         bail!("the copy could not be saved: no free temporary name")
     }
 
-    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
-        use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&self.0)?;
-        f.write_all(bytes).and_then(|_| f.sync_all())
+    fn unchecked() -> Result<Part> {
+        let path = crate::naming::temp_file("part");
+        let _ = std::fs::create_dir_all(crate::naming::temp_root());
+        open_new(&path).map(|file| Part { path, file }).map_err(|_| anyhow!(UNSAVED))
+    }
+
+    fn saved(&self, bytes: &[u8]) -> Result<Vec<u8>> {
+        use std::io::{Seek, Write};
+        let mut f = &self.file;
+        let done = f.set_len(0).and_then(|_| f.rewind()).and_then(|_| f.write_all(bytes)).and_then(|_| f.sync_all());
+        done.and_then(|_| std::fs::read(&self.path)).map_err(|_| anyhow!(UNSAVED))
     }
 }
 
 impl Drop for Part {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 
