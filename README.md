@@ -32,6 +32,25 @@ kind of file: convert, compress, crop, sign, transcribe, check, share. Everythin
 Prefer the keyboard? While the wheel is open, press **1–8** to pick a wedge, **Esc** to cancel.
 Everything else is one search away under **More**.
 
+## New in 1.5.0: black bars that hold
+
+A black bar drawn over a PDF usually leaves the words underneath in the file. Drop the PDF on
+**Clean** instead, draw over what nobody should read, and save.
+
+<img src="docs/media/screens/clean.jpg" width="760" alt="The Clean window: a letter with a name and a salary covered, and a list of the six other places where they still stand" />
+
+- **What you cover is gone.** A page with a bar becomes a picture with the bar burnt in. The words,
+  fonts, links and comments of that page are not in the copy.
+- **Rotae looks for the same words elsewhere** and offers to cover them: "Marta's", "The Lindqvists",
+  a name split at the end of a line, a filled form field.
+- **The finished copy is read again by two readers.** A page that fails becomes a picture; if that
+  does not help, there is no copy.
+- **It says what it cannot do.** Words in a scan are not found on other pages, and a picture that is
+  turned, cropped or changed there may be missed.
+
+It was tried on 1,228 made PDFs and on 2,700 more that were damaged on purpose. How, and with what
+result, is in the [change log](CHANGELOG.md).
+
 ## Screenshots
 
 | Every action, searchable | Settings and add-ons |
