@@ -159,12 +159,65 @@ export const CLEAN = {
 
 const NO_COPY = /^(.+?)(?:, so|;) (?:no copy was (?:made|written)|none was written|it was not kept)$/;
 
+const KINDS = {
+  'e-mail address': 'Địa chỉ e-mail',
+  'phone number': 'Số điện thoại',
+  'payment card number': 'Số thẻ thanh toán',
+  'citizen identity number (Vietnam)': 'Số căn cước (Việt Nam)',
+  'social security number (US)': 'Số an sinh xã hội (Mỹ)',
+  'bank account (IBAN)': 'Số tài khoản (IBAN)',
+  'bank account number': 'Số tài khoản',
+  password: 'Mật khẩu',
+  'private key': 'Khoá riêng tư',
+  'access key (AWS)': 'Khoá truy cập (AWS)',
+  'token (GitHub)': 'Mã truy cập (GitHub)',
+  'token (Slack)': 'Mã truy cập (Slack)',
+  'token (JWT)': 'Mã truy cập (JWT)',
+  'key (Google)': 'Khoá (Google)',
+  'key (Stripe)': 'Khoá (Stripe)',
+  'payment QR code (bank account)': 'Mã QR chuyển khoản',
+  'payment QR code (bank account, SEPA)': 'Mã QR chuyển khoản (SEPA)',
+  'mail address in a QR code': 'Địa chỉ e-mail trong mã QR',
+  'phone number in a QR code': 'Số điện thoại trong mã QR',
+  'Wi-Fi password in a QR code': 'Mật khẩu Wi-Fi trong mã QR',
+  'contact card in a QR code': 'Danh thiếp trong mã QR',
+  'private data in a QR code': 'Thông tin riêng trong mã QR',
+  face: 'Khuôn mặt',
+  'area added by hand': 'Vùng bạn thêm',
+};
+const KIND_OF = new Map(Object.entries(KINDS).map(([k, v]) => [k.toLowerCase(), v]));
+const lower = (s) => s[0].toLowerCase() + s.slice(1);
+const ONE_KIND = Object.keys(KINDS)
+  .sort((a, b) => b.length - a.length)
+  .map((k) => `[${k[0].toUpperCase()}${k[0].toLowerCase()}]${k.slice(1).replace(/[()]/g, '\\$&')}`)
+  .join('|');
+const NAME = `((?:Looks like an? )?(?:${ONE_KIND}))(?: on page (\\d+))?`;
+const areaName = (name, page) => {
+  const kind = name.replace(/^Looks like an? /, '');
+  const said = KIND_OF.get(kind.toLowerCase());
+  return (kind === name ? said : `Có vẻ là ${lower(said)}`) + (page ? `, trang ${page}` : '');
+};
+const COUNTED = { face: 'khuôn mặt', text: 'đoạn chữ', code: 'mã', area: 'vùng bạn thêm' };
+const counted = (said) => said.replace(/(\d+) (face|text|code|area)s?(?: added by hand)?/g, (_, n, kind) => `${n} ${COUNTED[kind]}`).replace(' and ', ' và ');
+
 export const cleanRules = (t) => {
   const known = (part, make) => (all, ...rest) => {
     const said = t(rest[part]);
     return said === rest[part] ? all : make(said, rest);
   };
   return [
+    [new RegExp(`^${NAME}$`), (_, name, page) => areaName(name, page)],
+    [new RegExp(`^(\\d+)\\. ${NAME}$`), (_, n, name, page) => `${n}. ${areaName(name, page)}`],
+    [new RegExp(`^Remove area (\\d+), ${NAME}$`), (_, n, name, page) => `Bỏ vùng ${n}, ${areaName(name, page)}`],
+    [
+      new RegExp(`^${NAME}, (\\d+) percent from the left, (\\d+) percent from the top, (\\d+) by (\\d+) percent\\. Arrow keys move it, Alt with arrow keys resizes it, Delete removes it\\.$`),
+      (_, name, page, x, y, w, h) => `${areaName(name, page)}, cách mép trái ${x} phần trăm, cách mép trên ${y} phần trăm, cỡ ${w} nhân ${h} phần trăm. Phím mũi tên để di chuyển, Alt cùng phím mũi tên để đổi cỡ, Delete để bỏ.`,
+    ],
+    [
+      /^Found (no areas to cover|\d.*?)\. (Rotae can miss things and box things that are not private: l|L)ook through the whole picture yourself and add an area for anything else\.$/,
+      (_, what, more) =>
+        `${what.startsWith('no') ? 'Không tìm thấy gì cần che' : `Đã tìm thấy ${counted(what)}`}. ${more === 'L' ? 'H' : 'Rotae có thể bỏ sót, và có thể khoanh cả thứ không riêng tư: h'}ãy tự xem hết ảnh và thêm vùng cho những gì còn lại.`,
+    ],
     [/^Found at (\d+) other places without an area\.$/, 'Còn $1 chỗ khác chưa che.'],
     [/^and (\d+) more words?$/, 'và $1 chữ nữa'],
     [/^(\d+) on page\(s\) (.+)$/, '$1 chỗ, trang $2'],

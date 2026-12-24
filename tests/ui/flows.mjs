@@ -371,7 +371,7 @@ export const flows = [
       await p.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
       assert.equal(await p.eval(`document.querySelectorAll('.cover-box').length`), 1);
       const note = await p.eval(`document.querySelector('.group [role=status]:not(.value)').textContent`);
-      assert.match(note, /look through the whole picture yourself/);
+      assert.match(note, /look through the whole picture yourself/i);
       assert.doesNotMatch(note, /\b(safe|all|everything)\b/i);
       await p.eval(`document.querySelector('select').value = 'mosaic'`);
       await p.click('#creds');

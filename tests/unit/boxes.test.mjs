@@ -36,7 +36,7 @@ test('the window never says safe or all, and always asks the person to look', ()
     for (const looked of [true, false]) {
       const t = foundNote(boxes, looked);
       assert.doesNotMatch(t, /\b(safe|all|every|everything|nothing left)\b/i, t);
-      assert.match(t, /look through the whole picture yourself/);
+      assert.match(t, /look through the whole picture yourself/i);
     }
   }
   assert.ok(centred().every((v) => v > 0 && v < 1));

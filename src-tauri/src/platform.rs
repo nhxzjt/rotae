@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// installed one while developing or testing; that copy then also leaves the single-instance
 /// hand-off and the first-run autostart alone. The installed app never sets it.
 pub fn test_dir() -> Option<PathBuf> {
-    std::env::var_os("ROTAE_DATA_DIR").map(PathBuf::from).filter(|p| p.is_absolute())
+    std::env::var_os("ROTAE_DATA_DIR").and_then(|p| std::path::absolute(p).ok())
 }
 
 /// Where settings.json and history.json live: the app's config folder, or `config` in the

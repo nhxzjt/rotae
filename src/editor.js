@@ -326,10 +326,11 @@ function clean() {
   const coverage = h('div', { class: 'coverage' });
   const count = h('span', { class: 'value', role: 'status' }, 'no areas');
   const overview = h('ul', { class: 'overview', 'aria-label': 'Areas to cover, one by one' });
-  const nameOf = (x) => (x.face ? 'Face' : x.label || 'Area added by hand') + (isPdf ? ` on page ${x.page + 1}` : '');
+  const kindName = (x) => (x.face ? 'Face' : x.label || 'Area added by hand');
+  const nameOf = (x) => kindName(x) + (isPdf ? ` on page ${x.page + 1}` : '');
   const fresh = (x) => {
     x.el.setAttribute('aria-label', describe(nameOf(x), x.b));
-    x.tag.textContent = nameOf(x);
+    x.tag.textContent = kindName(x);
   };
   const refresh = () => {
     count.textContent = summary(boxes);

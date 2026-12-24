@@ -13,6 +13,7 @@ Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, c
 
 const { t, setLanguage } = await import('../../src/i18n.js');
 const { fixFor } = await import('../../src/fixes.js');
+const { describe, foundNote } = await import('../../src/boxes.js');
 const { SAME_PICTURE, summaryOf, warningsOf, wordList, pageList } = await import('../../src/places.js');
 
 const CLEAN = fileURLToPath(new URL('../../src-tauri/src/clean', import.meta.url));
@@ -74,6 +75,26 @@ test('what the window says about other places has a Vietnamese form', () => {
   const missing = said.filter((s) => t(s) === s);
   setLanguage('en');
   assert.deepEqual(missing, []);
+});
+
+test('every name of an area, and what is said about it, has a Vietnamese form', () => {
+  const rules = read(files.find((e) => e.name === 'rules.rs')).split('#[cfg(test)]')[0];
+  const found = [/kind: "([^"]+)"/g, /Some\("([^"]+ [^"]+)"\)/g, /^\s*\("[^"]+", \d+(?:usize)?, "([^"]+)"/gm, /\(\s*"([a-z][^"]+)",\s*&\[&\[/g];
+  const kinds = [...new Set(found.flatMap((re) => [...rules.matchAll(re)].map((m) => m[1])))];
+  assert.ok(kinds.length >= 18, `only ${kinds.length} kinds were found`);
+  const capital = (s) => s[0].toUpperCase() + s.slice(1);
+  const names = ['Face', 'Area added by hand', ...kinds, ...kinds.map(capital), ...kinds.map((k) => `Looks like ${/^[ae]/.test(k) ? 'an' : 'a'} ${k}`)];
+  const said = [
+    ...names.flatMap((n) => [n, `${n} on page 2`, `1. ${n}`, `12. ${n} on page 3`, `Remove area 2, ${n} on page 3`, describe(n, [0.1, 0.2, 0.3, 0.4])]),
+    foundNote([], true),
+    foundNote([{ kind: 'hand' }], false),
+    foundNote([{ kind: 'face' }, { kind: 'text' }, { kind: 'text' }, { kind: 'code' }, { kind: 'hand' }], true),
+  ];
+  setLanguage('vi');
+  const missing = said.filter((s) => t(s) === s);
+  const mixed = said.map(t).filter((s) => /\b(and|area|text|page|found|looks)\b/i.test(s));
+  setLanguage('en');
+  assert.deepEqual([missing, mixed], [[], []]);
 });
 
 test('page numbers are written short', () => {

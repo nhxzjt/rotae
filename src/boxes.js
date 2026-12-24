@@ -47,5 +47,5 @@ export function centred() {
 /** The text under the picture after the boxes were found: what was found, and that more may be there. */
 export function foundNote(boxes, looked) {
   const base = boxes.length ? `Found ${summary(boxes)}.` : 'Found no areas to cover.';
-  return `${base} ${looked ? 'Rotae can miss things and box things that are not private: ' : ''}look through the whole picture yourself and add an area for anything else.`;
+  return `${base} ${looked ? 'Rotae can miss things and box things that are not private: l' : 'L'}ook through the whole picture yourself and add an area for anything else.`;
 }

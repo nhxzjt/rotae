@@ -180,7 +180,8 @@ fn text_boxes(img: &::image::DynamicImage) -> Result<(Vec<PrivateBox>, usize)> {
         for (text, alt) in readings {
             for (hit, looks) in rules::find_read(text) {
                 let (from, to) = (text[..hit.range.start].chars().count(), text[..hit.range.end].chars().count());
-                let label = if looks { format!("Looks like a {}", hit.kind) } else { format!("{}{}", hit.kind[..1].to_uppercase(), &hit.kind[1..]) };
+                let article = if hit.kind.starts_with(['a', 'e']) { "an" } else { "a" };
+                let label = if looks { format!("Looks like {article} {}", hit.kind) } else { format!("{}{}", hit.kind[..1].to_uppercase(), &hit.kind[1..]) };
                 let rect = if alt { line.span_alt(from, to, 2.0, w, h) } else { line.span(from, to, 2.0, w, h) };
                 // the same thing found in both readings is one box
                 let overlaps = |a: &[f64; 4], b: &[f64; 4]| {

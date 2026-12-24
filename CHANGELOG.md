@@ -10,7 +10,7 @@
 - When a covered word stands where nobody can see it (outside the page, under a drawing, cut off, in letters that are not painted, or inside a pattern or a mask), that page becomes a picture, and the result says so.
 - "Turn every page into a picture" is the safest choice, off unless you ask for it: nothing of the old file is left in the copy but what can be seen. It works with and without boxes.
 - When the name of the file holds a covered word, the window says so before you save, because the copy keeps that name.
-- Every sentence with which Clean refuses a file or tells what became of it is there in Vietnamese.
+- Every sentence with which Clean refuses a file or tells what became of it, and every name of an area, is there in Vietnamese.
 - What the copy does not take along: form fields and comments (what they show is part of the page), bookmarks, tags, attachments, scripts, signatures, the names of layers, the details of the document, and a password against printing or copying. Links stay on the pages that stay text; a link with a covered word in its address and a link that leads to another file or a program are taken out.
 - Before a copy is kept, the finished file is read again from the disk by two readers and compared with the original: a covered page has to be one picture and nothing else, no page content, form or picture that lay under a box may be anywhere in the file, and every other page has to look and read as before, with the same size, turn and links. A page that fails becomes a picture, and when that does not help there is no copy.
 - The result names the pages that became pictures and says why, for each reason.
