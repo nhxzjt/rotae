@@ -6,6 +6,8 @@
 
 #[cfg(test)]
 mod attack;
+#[cfg(test)]
+mod beside;
 mod cff;
 mod content;
 #[cfg(test)]
@@ -161,12 +163,8 @@ fn finish_file(doc: &mut Document) -> Vec<String> {
             _ => {}
         }
     }
-    let about: std::collections::BTreeSet<_> = doc
-        .objects
-        .iter()
-        .filter(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Metadata")))
-        .map(|(id, _)| *id)
-        .collect();
+    let about: std::collections::BTreeSet<_> =
+        doc.objects.iter().filter(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Metadata"))).map(|(id, _)| *id).collect();
     for o in doc.objects.values_mut() {
         if let Some(d) = own_dict(o) {
             d.remove(b"Metadata");
@@ -498,7 +496,7 @@ struct Cut {
 /// Rewrites the instructions of one page and draws the cover last, outside every `q`, clip and transformation of
 /// the page. Err is the reason the page cannot be handled surely.
 fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Cut, String> {
-    let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, soft, (pics, spots)) = {
+    let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, soft, (pics, spots, gone_pictures, painted)) = {
         let mut ops = content::decode(doc, pid).map_err(|e| e.0)?;
         if planted("stop_half") {
             // a reader that stops half way and says nothing
@@ -524,11 +522,11 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         let mut bands: Vec<Rect> = w.plan.lines.iter().map(|l| l.band(&page)).collect();
         // a line that was covered whole has no layout, but its bar is drawn and is not compared either
         bands.extend(covers.iter().map(|c| c.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p.0), r[1].min(p.1), r[2].max(p.0), r[3].max(p.1)])));
-        let pics = (w.pics.clone(), w.spots());
+        let pics = (w.pics.clone(), w.spots(), w.gone_pictures.clone(), w.painted());
         (new_ops, w.stats, w.open_q, covers, empty_boxes, bands, w.covered_fonts.clone(), soft, pics)
     };
     // the dots of pictures under the boxes go from the pictures themselves
-    let mut places = Vec::new();
+    let mut places = gone_pictures;
     if !pics.is_empty() {
         let mut res = lists::page_lists(doc, pid);
         let mut xo = res.get(b"XObject").ok().and_then(|o| lists::dict_of(doc, o)).cloned().unwrap_or_default();
@@ -555,7 +553,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         new_ops.push(Op::new("q", vec![]));
         new_ops.push(Op::new("g", vec![0.into()]));
         // a box that held no letter is drawn as asked; over a covered text the cover follows the line
-        for b in &empty_boxes {
+        for b in empty_boxes.iter().chain(&painted) {
             new_ops.push(Op::new("re", vec![Object::Real(b[0]), Object::Real(b[1]), Object::Real(b[2] - b[0]), Object::Real(b[3] - b[1])]));
             new_ops.push(Op::new("f", vec![]));
         }

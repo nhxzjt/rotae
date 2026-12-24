@@ -117,6 +117,7 @@ pub struct Plan {
     pub tw_style: Vec<f64>,
     /// Which asked box held at least one letter.
     pub box_letters: Vec<bool>,
+    pub parts: Vec<Parts>,
     /// Where the letters of the changed lines now stand, and how many letters other than spaces stay inside them.
     pub count_bands: Vec<Rect>,
     pub expected_in_bands: usize,
@@ -134,6 +135,118 @@ impl Plan {
     pub fn tw_ok(&self, v: f64) -> bool {
         v == 0.0 || self.tw_style.iter().any(|s| (s - v).abs() < 1e-9)
     }
+}
+
+#[derive(Default, Clone)]
+pub struct Parts {
+    pub em: f64,
+    pub text: Vec<Rect>,
+    pub free: Vec<Rect>,
+    pub beside: Vec<Rect>,
+    pub slivers: Vec<Rect>,
+}
+
+const LINE_AIR: f64 = 0.15;
+const LEAST_FREE: f64 = 0.25;
+const BESIDE: f64 = 1.0;
+
+fn left_of(whole: (f64, f64), taken: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut taken: Vec<(f64, f64)> = taken.to_vec();
+    taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut at, mut out) = (whole.0, Vec::new());
+    for (a, z) in taken {
+        if a > at {
+            out.push((at, a.min(whole.1)));
+        }
+        at = at.max(z);
+    }
+    out.push((at, whole.1));
+    out.retain(|r| r.1 - r.0 > 1e-6);
+    out
+}
+
+fn hull(v: &[Rect]) -> Rect {
+    v.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, b| [r[0].min(b[0]), r[1].min(b[1]), r[2].max(b[2]), r[3].max(b[3])])
+}
+
+fn around(outer: &Rect, inner: &Rect) -> Vec<Rect> {
+    let i = [inner[0].max(outer[0]), inner[1].max(outer[1]), inner[2].min(outer[2]), inner[3].min(outer[3])];
+    let v = [[outer[0], outer[1], i[0], outer[3]], [i[2], outer[1], outer[2], outer[3]], [i[0], outer[1], i[2], i[1]], [i[0], i[3], i[2], outer[3]]];
+    v.into_iter().filter(|r| r[2] - r[0] > 1e-6 && r[3] - r[1] > 1e-6).collect()
+}
+
+struct Band {
+    lo: f64,
+    hi: f64,
+    em: f64,
+    runs: Vec<(f64, f64)>,
+}
+
+fn parts_of(objs: &[Vec<Gl>], lines: &[Vec<P>], index: usize, asked: &Rect) -> Parts {
+    let mut parts = Parts::default();
+    let mut bands: Vec<Band> = Vec::new();
+    let mut ways: Vec<Option<usize>> = Vec::new();
+    for line in lines {
+        let under: Vec<&P> = line.iter().filter(|p| objs[p.o][p.k].boxes.contains(&index)).collect();
+        let Some(first) = under.first() else { continue };
+        let em = line.iter().map(|p| p.fsp).fold(0.0, f64::max);
+        parts.em = parts.em.max(em);
+        let way = if first.dx.abs() > 0.999 {
+            Some(0)
+        } else if first.dy.abs() > 0.999 {
+            Some(1)
+        } else {
+            None
+        };
+        ways.push(way);
+        let height = |p: &P| {
+            let g = &objs[p.o][p.k];
+            (p.perp + (g.desc / 1000.0 * g.st.fs + g.st.rise) * p.n, p.perp + (g.asc / 1000.0 * g.st.fs + g.st.rise) * p.n)
+        };
+        let (lo, hi) = line.iter().map(height).fold((f64::MAX, f64::MIN), |a, h| (a.0.min(h.0), a.1.max(h.1)));
+        let Some(across) = way.map(|w| 1 - w) else {
+            parts.text.extend(under.iter().map(|p| objs[p.o][p.k].ab));
+            continue;
+        };
+        let mut runs: Vec<(f64, f64)> = Vec::new();
+        for p in &under {
+            let g = &objs[p.o][p.k];
+            let end = p.along + g.w / 1000.0 * g.st.fs * g.st.th * p.n;
+            let c = [(p.along, lo), (end, hi)].map(|(x, q)| frame_to_page(p.dx, p.dy, x, q));
+            let r = hull(&c.map(|(x, y)| [x, y, x, y]));
+            parts.text.push(r);
+            runs.push((r[1 - across], r[3 - across]));
+        }
+        let c = [lo - LINE_AIR * em, hi + LINE_AIR * em].map(|q| frame_to_page(first.dx, first.dy, 0.0, q));
+        let c = c.map(|(x, y)| [x, y][across]);
+        bands.push(Band { lo: c[0].min(c[1]), hi: c[0].max(c[1]), em, runs });
+    }
+    let Some(way) = ways.first().copied().filter(|w| w.is_some() && ways.iter().all(|x| x == w)).flatten() else {
+        if !parts.text.is_empty() {
+            let (h, e) = (hull(&parts.text), BESIDE * parts.em);
+            parts.beside = around(asked, &[h[0] - e, h[1] - e, h[2] + e, h[3] + e]);
+        }
+        return parts;
+    };
+    let across = 1 - way;
+    let rect = |along: (f64, f64), over: (f64, f64)| if way == 0 { [along.0, over.0, along.1, over.1] } else { [over.0, along.0, over.1, along.1] };
+    let (along, over) = ((asked[way], asked[way + 2]), (asked[across], asked[across + 2]));
+    let taken: Vec<(f64, f64)> = bands.iter().map(|b| (b.lo, b.hi)).collect();
+    for r in left_of(over, &taken) {
+        if r.1 - r.0 < LEAST_FREE * parts.em {
+            parts.slivers.push(rect(along, r));
+        } else {
+            parts.free.push(rect(along, r));
+        }
+    }
+    for b in &bands {
+        let near: Vec<(f64, f64)> = b.runs.iter().map(|r| (r.0 - BESIDE * b.em, r.1 + BESIDE * b.em)).collect();
+        let band = (b.lo.max(over.0), b.hi.min(over.1));
+        if band.1 > band.0 {
+            parts.beside.extend(left_of(along, &near).into_iter().map(|r| rect(r, band)));
+        }
+    }
+    parts
 }
 
 struct P {
@@ -451,6 +564,7 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
         }
     }
     let objs: &[Vec<Gl>] = objs;
+    plan.parts = boxes.iter().enumerate().map(|(i, b)| parts_of(objs, &lines, i, b)).collect();
     let touched_line: Vec<bool> = lines.iter().map(|l| l.iter().any(|p| objs[p.o][p.k].hit)).collect();
     // the class of a line: untouched lines each their own, touched lines by what is covered on them
     let mut texts: Vec<Vec<u16>> = Vec::new();

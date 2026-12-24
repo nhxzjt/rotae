@@ -115,6 +115,10 @@ pub struct Walker<'a> {
     /// The bounds (page space) of every straight path piece that is painted, in the order they appear.
     paths: Vec<Rect>,
     path_no: usize,
+    pieces: Vec<Piece>,
+    solid: Vec<bool>,
+    painted: std::collections::BTreeSet<(usize, usize)>,
+    pub gone_pictures: Vec<Rect>,
     /// Things that make the page worth a picture of its new self, not a failure of the layout.
     pub soft: Vec<String>,
     /// Pictures that hide what lies below them: at which instruction each is drawn, and where.
@@ -132,6 +136,68 @@ const EDGE: f64 = 2.5;
 const SHARED: f64 = 0.05;
 /// A path end this close to the end of the letters it follows (in em) is the rounding of the program.
 const ROUNDING: f64 = 0.05;
+
+const THIN: f64 = 0.15;
+const CROWD: usize = 5;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Box,
+    Line,
+    Other,
+}
+
+#[derive(Clone, Copy)]
+struct Brush {
+    fills: bool,
+    strokes: bool,
+    half: f64,
+}
+
+struct Piece {
+    at: Rect,
+    shape: Shape,
+    brush: Brush,
+}
+
+#[derive(Clone, Copy)]
+struct Rule {
+    piece: usize,
+    inside: bool,
+    along: usize,
+    place: f64,
+    from: f64,
+    to: f64,
+}
+
+impl Piece {
+    fn whole(&self) -> Rect {
+        let h = if self.brush.strokes { self.brush.half } else { 0.0 };
+        [self.at[0] - h, self.at[1] - h, self.at[2] + h, self.at[3] + h]
+    }
+
+    fn rules(&self, piece: usize, inside: bool, em: f64) -> Option<Vec<Rule>> {
+        let w = self.whole();
+        let size = [w[2] - w[0], w[3] - w[1]];
+        let line = |along: usize, place: f64| Rule { piece, inside, along, place, from: self.at[along], to: self.at[along + 2] };
+        let middle = |a: usize| (self.at[a] + self.at[a + 2]) / 2.0;
+        match self.shape {
+            Shape::Other => None,
+            _ if size[0].min(size[1]) <= THIN * em => {
+                let along = usize::from(size[1] > size[0]);
+                Some(vec![line(along, middle(1 - along))])
+            }
+            Shape::Box if !self.brush.fills && 2.0 * self.brush.half <= THIN * em => Some(vec![line(0, self.at[1]), line(0, self.at[3]), line(1, self.at[0]), line(1, self.at[2])]),
+            _ => None,
+        }
+    }
+}
+
+enum Fate {
+    AsLetters,
+    Goes,
+    CutBack,
+}
 
 /// What a letter was drawn with.
 #[derive(Clone)]
@@ -346,6 +412,10 @@ impl<'a> Walker<'a> {
             clip_no: 0,
             paths: Vec::new(),
             path_no: 0,
+            pieces: Vec::new(),
+            solid: Vec::new(),
+            painted: Default::default(),
+            gone_pictures: Vec::new(),
             soft: Vec::new(),
             over: Vec::new(),
             at: 0,
@@ -355,8 +425,80 @@ impl<'a> Walker<'a> {
 
     /// Where a picture must not show anything: under the boxes that held no letter, and under the changed lines.
     pub fn spots(&self) -> Vec<super::pixels::Spot> {
-        let empty = self.boxes.iter().zip(&self.plan.box_letters).filter(|(_, l)| !**l).map(|(b, _)| super::pixels::Spot { rect: *b, over_text: false, covered: Vec::new() });
-        empty.chain(self.plan.lines.iter().map(|l| super::pixels::Spot { rect: l.place(), over_text: true, covered: l.covered() })).collect()
+        let empty = self.boxes.iter().zip(&self.plan.box_letters).filter(|(_, l)| !**l).map(|(b, _)| *b);
+        let free = self.plan.parts.iter().flat_map(|p| p.free.iter().copied());
+        let bare = empty.chain(free).map(|rect| super::pixels::Spot { rect, over_text: false, covered: Vec::new() });
+        bare.chain(self.plan.lines.iter().map(|l| super::pixels::Spot { rect: l.place(), over_text: true, covered: l.covered() })).collect()
+    }
+
+    fn beside(&self) -> impl Iterator<Item = Rect> + '_ {
+        self.plan.parts.iter().flat_map(|p| p.beside.iter().chain(&p.slivers).copied())
+    }
+
+    pub fn painted(&self) -> Vec<Rect> {
+        self.painted.iter().map(|(b, k)| self.plan.parts[*b].free[*k]).collect()
+    }
+
+    fn decide_pieces(&mut self) {
+        self.solid = self.pieces.iter().map(|p| p.shape == Shape::Other).collect();
+        for (asked, part) in self.boxes.iter().zip(&self.plan.parts).filter(|(_, p)| !p.text.is_empty()) {
+            let em = part.em;
+            let wide = [asked[0] - 3.0 * em, asked[1] - 3.0 * em, asked[2] + 3.0 * em, asked[3] + 3.0 * em];
+            let mut rules: Vec<Rule> = Vec::new();
+            for (k, p) in self.pieces.iter().enumerate() {
+                let w = p.whole();
+                if p.shape == Shape::Other || !meets(&w, std::slice::from_ref(&wide)) {
+                    continue;
+                }
+                let inside = meets(&w, std::slice::from_ref(asked)) && !through(&w, asked);
+                match p.rules(k, inside, em) {
+                    Some(r) => rules.extend(r),
+                    None => self.solid[k] |= inside,
+                }
+            }
+            rules.sort_by(|a, b| (a.along, a.place).partial_cmp(&(b.along, b.place)).unwrap_or(std::cmp::Ordering::Equal));
+            for (n, r) in rules.iter().enumerate().filter(|(_, r)| r.inside) {
+                let same = |o: &&Rule| o.along == r.along && (o.place - r.place).abs() <= 0.1;
+                let length: f64 = rules[..n].iter().rev().take_while(same).chain(rules[n..].iter().take_while(same)).map(|o| o.to - o.from).sum();
+                let under_text = r.along == 0 && part.text.iter().any(|t| r.from < t[2] && r.to > t[0]);
+                self.solid[r.piece] |= length < em && !under_text;
+                let crowd: Vec<&Rule> = rules[n..].iter().take_while(|o| o.along == r.along && o.place <= r.place + 2.0 * em).filter(|o| o.inside).collect();
+                let places = 1 + crowd.windows(2).filter(|w| w[1].place - w[0].place > 0.1).count();
+                if places >= CROWD {
+                    crowd.iter().for_each(|o| self.solid[o.piece] = true);
+                }
+            }
+        }
+    }
+
+    fn fate(&mut self, at: &Rect, shape: Option<Shape>) -> Result<Fate, Unsure> {
+        let mut fate = Fate::AsLetters;
+        for (bi, asked) in self.boxes.iter().enumerate() {
+            let Some(part) = self.plan.parts.get(bi).filter(|p| !p.text.is_empty()) else { continue };
+            if !over(at, asked) || (matches!(shape, Some(Shape::Box | Shape::Line)) && through(at, asked)) {
+                continue;
+            }
+            let free: Vec<usize> = (0..part.free.len()).filter(|k| over(at, &part.free[*k])).collect();
+            let beside = part.beside.iter().any(|r| over(at, r));
+            let sliver = part.slivers.iter().any(|r| over(at, r));
+            let behind =
+                part.text.iter().any(|t| over(at, t) && at[3].min(t[3]) - at[1].max(t[1]) >= 0.5 * (t[3] - t[1]) && at[2].min(t[2]) - at[0].max(t[0]) >= 0.5 * (t[2] - t[0]));
+            if behind && free.is_empty() && !beside {
+                continue;
+            }
+            if beside || sliver {
+                return unsure("a picture or a drawing beside a covered text");
+            }
+            let e = [asked[0] - EDGE, asked[1] - EDGE, asked[2] + EDGE, asked[3] + EDGE];
+            self.painted.extend(free.iter().map(|k| (bi, *k)));
+            if holds(&e, at, 0.0) {
+                return Ok(Fate::Goes);
+            }
+            if !free.is_empty() {
+                fate = Fate::CutBack;
+            }
+        }
+        Ok(fate)
     }
 
     fn dict_in<'b>(&'b self, res: &'b Dictionary, k: &[u8]) -> Option<&'b Dictionary> {
@@ -405,6 +547,7 @@ impl<'a> Walker<'a> {
         self.walk(ops.clone(), res, ctm)?;
         self.plan = plan_page(&mut self.objs, self.boxes, self.page, self.whole_mode)?;
         self.decide_clips();
+        self.decide_pieces();
         self.collect = false;
         self.obj_no = 0;
         self.clip_no = 0;
@@ -471,6 +614,11 @@ impl<'a> Walker<'a> {
                     if self.collect {
                         self.seen(&gs.clips, &b);
                     } else {
+                        if image && matches!(self.fate(&b, None)?, Fate::Goes) {
+                            self.gone_pictures.push(b);
+                            i += 1;
+                            continue;
+                        }
                         let d = if super::planted("keep_place") { Some((0.0, 0.0)) } else { self.moves(&b)? };
                         let Some(d) = d.filter(|d| self.unclipped(&gs.clips, &b, d)) else {
                             return unsure("a small picture beside a covered text");
@@ -501,7 +649,7 @@ impl<'a> Walker<'a> {
                         // it has no end of its own: every clip around it cuts it
                         let everywhere = if super::planted("gradient_ends") { open } else { [-1e9, -1e9, 1e9, 1e9] };
                         self.seen(&gs.clips, &everywhere);
-                    } else if self.spots().iter().any(|s| meets(&open, std::slice::from_ref(&s.rect)) && !holds(&open, &s.rect, -EDGE)) {
+                    } else if self.spots().iter().map(|s| s.rect).chain(self.beside()).any(|s| meets(&open, std::slice::from_ref(&s)) && !holds(&open, &s, -EDGE)) {
                         return unsure("a gradient that may lie under a box");
                     }
                 }
@@ -558,7 +706,10 @@ impl<'a> Walker<'a> {
                         clip = false;
                     }
                     let is_clip_only = clip_id.is_some() && !paints;
-                    let cut = if is_clip_only { p } else { self.cut_path(p, false, &gs.ctm, &gs.clips)? };
+                    let strokes = matches!(op.operator.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*");
+                    let half = gs.lw * (gs.ctm[0] * gs.ctm[3] - gs.ctm[1] * gs.ctm[2]).abs().sqrt() / 2.0;
+                    let brush = Brush { fills: paints && !matches!(op.operator.as_str(), "S" | "s"), strokes, half };
+                    let cut = if is_clip_only { p } else { self.cut_path(p, brush, &gs.ctm, &gs.clips)? };
                     out.extend(cut);
                     if let Some(id) = clip_id {
                         gs.clips.push(id);
@@ -665,7 +816,7 @@ impl<'a> Walker<'a> {
     /// cut back to the edge, one that reaches through on both sides stays with its ends on a grid (an underline or
     /// a frame has the width of the word it belongs to). Curves, many points and slanted lines go when they lie wholly
     /// under a box; one that crosses its edge makes the page "not sure".
-    fn cut_path(&mut self, ops: Vec<Operation>, clip: bool, ctm: &Mat, clips: &[usize]) -> Result<Vec<Operation>, Unsure> {
+    fn cut_path(&mut self, ops: Vec<Operation>, brush: Brush, ctm: &Mat, clips: &[usize]) -> Result<Vec<Operation>, Unsure> {
         if ops.is_empty() || self.boxes.is_empty() || super::planted("no_cut_paths") {
             return Ok(ops);
         }
@@ -741,11 +892,26 @@ impl<'a> Walker<'a> {
             };
             let pi = self.path_no;
             self.path_no += 1;
+            let slanted = kind == 1 && pts.len() == 2 && {
+                let (p, q) = (bounds_of(ctm, pts[0].0, pts[0].1, pts[0].0, pts[0].1), bounds_of(ctm, pts[1].0, pts[1].1, pts[1].0, pts[1].1));
+                (p[0] - q[0]).abs() > 1e-6 && (p[1] - q[1]).abs() > 1e-6
+            };
             if self.collect {
                 self.paths.push(b);
+                let boxy = kind == 0 || (kind == 2 && single && as_rectangle(&sub).is_some());
+                let shape = match kind {
+                    _ if !axis || det.abs() < 1e-12 || slanted => Shape::Other,
+                    _ if boxy => Shape::Box,
+                    1 => Shape::Line,
+                    _ => Shape::Other,
+                };
+                self.pieces.push(Piece { at: b, shape, brush });
+                continue;
             }
+            let solid = self.solid.get(pi).copied().unwrap_or(false);
+            let (whole, shape) = self.pieces.get(pi).map_or((b, Shape::Other), |p| (p.whole(), p.shape));
             let lines = self.touching(&b)?;
-            let under = meets(&b, &near);
+            let under = meets(&b, &near) || (solid && meets(&whole, self.boxes));
             if !under && lines.is_empty() {
                 out.extend(sub);
                 continue;
@@ -758,10 +924,11 @@ impl<'a> Walker<'a> {
                 sub.extend(rest);
                 kind = 0;
             }
-            let slanted = kind == 1 && pts.len() == 2 && {
-                let (p, q) = (bounds_of(ctm, pts[0].0, pts[0].1, pts[0].0, pts[0].1), bounds_of(ctm, pts[1].0, pts[1].1, pts[1].0, pts[1].1));
-                (p[0] - q[0]).abs() > 1e-6 && (p[1] - q[1]).abs() > 1e-6
-            };
+            let fate = if solid { self.fate(&whole, Some(shape))? } else { Fate::AsLetters };
+            if matches!(fate, Fate::Goes) && !super::planted("keep_drawing") {
+                continue;
+            }
+            let cut_back = matches!(fate, Fate::CutBack);
             if kind == 2 || slanted || !axis || det.abs() < 1e-12 {
                 // what lies wholly under a box goes; anything else beside a changed line moves with the letters it stands by
                 if near.iter().any(|e| b[0] >= e[0] && b[2] <= e[2] && b[1] >= e[1] && b[3] <= e[3]) && !super::planted("keep_drawing") {
@@ -788,13 +955,10 @@ impl<'a> Walker<'a> {
                 let inside = b[0] >= e[0] && b[2] <= e[2] && b[1] >= e[1] && b[3] <= e[3];
                 let (tx, ty) = (b[0] <= e[0] && b[2] >= e[2], b[1] <= e[1] && b[3] >= e[3]);
                 // a box over text counts only as "these letters go": what lies under it is decided by the layout
-                let letters = self.plan.box_letters.get(ei).copied().unwrap_or(false);
+                let letters = self.plan.box_letters.get(ei).copied().unwrap_or(false) && !cut_back;
                 if inside && (!letters || super::planted("drop_under_box")) {
                     dropped = true;
                     break;
-                }
-                if clip && !(tx && ty) {
-                    return unsure("a clip that ends under a box");
                 }
                 if tx || ty || letters {
                     continue;
@@ -820,9 +984,6 @@ impl<'a> Walker<'a> {
             }
             if dropped {
                 continue;
-            }
-            if clip && !lines.is_empty() {
-                return unsure("a clip beside a line with a covered word");
             }
             if !lines.is_empty() && !super::planted("exact_underline") {
                 match self.map_ends(&mut b, &lines, pi) {
@@ -1490,7 +1651,15 @@ pub(super) fn covers_enough(a: &Rect, b: &Rect) -> bool {
     x_ok && oy > 0.2 * ha.max(1e-9)
 }
 
-/// `inner` lies wholly inside `outer`, within `tol` points.
+fn over(a: &Rect, b: &Rect) -> bool {
+    const TOUCH: f64 = 0.25;
+    a[2] - b[0] > TOUCH && b[2] - a[0] > TOUCH && a[3] - b[1] > TOUCH && b[3] - a[1] > TOUCH
+}
+
+fn through(a: &Rect, b: &Rect) -> bool {
+    (a[0] <= b[0] && a[2] >= b[2]) || (a[1] <= b[1] && a[3] >= b[3])
+}
+
 /// The other way round of a matrix.
 pub fn inverse(m: &Mat) -> Option<Mat> {
     let det = m[0] * m[3] - m[1] * m[2];
