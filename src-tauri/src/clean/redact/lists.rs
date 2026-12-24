@@ -189,6 +189,12 @@ fn looks(doc: &Document, pid: ObjectId) -> Vec<ObjectId> {
     out
 }
 
+fn without_marks(ops: &mut Vec<Operation>) {
+    if !super::planted("keep_marked") {
+        ops.retain(|op| !matches!(op.operator.as_str(), "BDC" | "BMC" | "EMC" | "DP" | "MP"));
+    }
+}
+
 /// Gives every page and everything it draws lists of its own, in the order of use, without what is not used. The
 /// answer: the pages (counted from 1) with something that could not be read, which were left as they are.
 pub fn tidy(doc: &mut Document) -> BTreeSet<usize> {
@@ -207,6 +213,7 @@ pub fn tidy(doc: &mut Document) -> BTreeSet<usize> {
             }
             continue;
         };
+        without_marks(&mut ops);
         let lists = new_lists(doc, &mut ops, &res);
         for id in inner(doc, &lists) {
             todo.push_back((id, res.clone(), 1));
@@ -231,6 +238,7 @@ pub fn tidy(doc: &mut Document) -> BTreeSet<usize> {
             };
             let res = if own { res } else { parent.clone() };
             seen.insert(id, (!own).then_some(parent));
+            without_marks(&mut ops);
             let lists = new_lists(doc, &mut ops, &res);
             for i in inner(doc, &lists) {
                 todo.push_back((i, res.clone(), depth + 1));

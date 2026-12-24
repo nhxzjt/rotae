@@ -21,6 +21,8 @@ mod fontcut;
 mod layout;
 mod lists;
 #[cfg(test)]
+mod names;
+#[cfg(test)]
 mod parts;
 #[cfg(test)]
 mod photo;
@@ -88,6 +90,7 @@ pub struct Outcome {
     pub pages: Vec<PageOutcome>,
     /// What the copy no longer holds of the file around the pages (links, outline, structure, document information).
     pub removed: Vec<String>,
+    pub unread: Vec<usize>,
 }
 
 // Faults planted by the tests, to see that each check really goes red. Always off outside tests.
@@ -150,6 +153,12 @@ fn finish_file(doc: &mut Document) -> Result<Vec<String>> {
     let root_pages = doc.catalog().ok().and_then(|c| c.get(b"Pages").ok()).and_then(|o| o.as_reference().ok());
     if let Some(r) = root_pages {
         drop_unused_resources(doc, r);
+    }
+    neutral_layers(doc);
+    for id in doc.get_pages().into_values() {
+        if let Ok(d) = doc.get_dictionary_mut(id) {
+            keep_only(d, PAGE_KEEP);
+        }
     }
     for o in doc.objects.values_mut() {
         match o {
@@ -321,6 +330,28 @@ fn every_page_has_own(doc: &Document, node: ObjectId) -> bool {
     match d.get(b"Kids").and_then(|k| k.as_array()) {
         Ok(kids) => kids.iter().all(|k| k.as_reference().is_ok_and(|id| every_page_has_own(doc, id))),
         Err(_) => d.has(b"Resources"),
+    }
+}
+
+fn neutral_layers(doc: &mut Document) {
+    let is = |d: &Dictionary, n: &[u8]| d.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|t| t == n);
+    let listed: std::collections::BTreeSet<ObjectId> = doc
+        .objects
+        .values()
+        .filter_map(|o| o.as_dict().ok().or_else(|| o.as_stream().ok().map(|s| &s.dict)))
+        .filter_map(|d| d.get(b"Resources").ok().and_then(|r| lists::dict_of(doc, r)).or(Some(d)))
+        .filter_map(|d| d.get(b"Properties").ok().and_then(|p| lists::dict_of(doc, p)))
+        .flat_map(|p| p.iter().filter_map(|(_, v)| v.as_reference().ok()))
+        .collect();
+    for (id, o) in doc.objects.iter_mut() {
+        let Object::Dictionary(d) = o else { continue };
+        if is(d, b"OCMD") {
+            keep_only(d, &[b"Type", b"OCGs", b"P"]);
+        } else if is(d, b"OCG") || listed.contains(id) {
+            *d = Dictionary::new();
+            d.set("Type", "OCG");
+            d.set("Name", Object::string_literal("Layer"));
+        }
     }
 }
 
@@ -821,6 +852,7 @@ pub struct Written {
     pub pages: Vec<PageOutcome>,
     /// What of the rest of the file is not in the copy.
     pub removed: Vec<String>,
+    pub unread: Vec<usize>,
 }
 
 impl Written {
@@ -853,6 +885,9 @@ impl Written {
         }
         if !self.removed.is_empty() {
             out.push(format!("Not in the copy: {}", self.removed.join("; ")));
+        }
+        if !self.unread.is_empty() {
+            out.push(format!("Not everything on page(s) {} could be read: descriptions of pictures and of text, and names of layers, may still be in there", list(&self.unread)));
         }
         out
     }
@@ -950,8 +985,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             }
         }
     }
-    // every page gets lists of its own; a page that cannot be read is found again below
-    lists::tidy(&mut base);
+    let dark = lists::tidy(&mut base);
     let mut flat_bytes = Vec::new();
     base.clone().save_to(&mut flat_bytes).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
     // the copy is compared with the original without the marks that are left out (they are in the list of what went)
@@ -1086,7 +1120,8 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         }
         if !again {
             done.sort_by_key(|p| p.page);
-            return Ok(Outcome { pdf: out, pages: done, removed });
+            let unread = dark.into_iter().filter(|n| !done.iter().any(|p| p.page == *n && matches!(p.kind, Kind::Picture { .. }))).collect();
+            return Ok(Outcome { pdf: out, pages: done, removed, unread });
         }
     }
     bail!("the copy could not be made reliable, so none was written")
@@ -1135,7 +1170,7 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
         }
         bail!("the copy could not be saved: {e}");
     }
-    Ok(Written { pages: o.pages, removed: o.removed })
+    Ok(Written { pages: o.pages, removed: o.removed, unread: o.unread })
 }
 
 const W_DEFAULT: f64 = 612.0;

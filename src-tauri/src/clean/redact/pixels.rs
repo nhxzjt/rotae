@@ -373,8 +373,6 @@ pub fn cut(doc: &mut Document, id: ObjectId, m: &Mat, spots: &[Spot]) -> Result<
     Ok(Some(Changed { id: doc.add_object(Object::Stream(new)), place }))
 }
 
-/// A JPEG picture without what it carries besides the picture (the place and time of a photo, a small version of it,
-/// texts). None when it cannot be read as a JPEG.
 pub fn plain_jpeg(data: &[u8]) -> Option<Vec<u8>> {
     crate::clean::pic::clean_jpeg(data, &crate::clean::Options { remove_credentials: true, ..Default::default() }).ok()
 }

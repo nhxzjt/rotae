@@ -1025,8 +1025,17 @@ fn the_notes_after_a_copy_name_pages_reasons_and_what_went() {
             PageOutcome { page: 4, kind: Kind::Picture { reason: "a clip".into() } },
         ],
         removed: vec!["the links".into(), "attached files".into()],
+        unread: vec![3, 5],
     };
-    assert_eq!(w.notes(), ["Covered; the rest is still text. Page(s): 1", "Now a picture (page(s) 2, 4): a clip", "Not in the copy: the links; attached files"]);
+    assert_eq!(
+        w.notes(),
+        [
+            "Covered; the rest is still text. Page(s): 1",
+            "Now a picture (page(s) 2, 4): a clip",
+            "Not in the copy: the links; attached files",
+            "Not everything on page(s) 3, 5 could be read: descriptions of pictures and of text, and names of layers, may still be in there"
+        ]
+    );
 }
 
 #[test]

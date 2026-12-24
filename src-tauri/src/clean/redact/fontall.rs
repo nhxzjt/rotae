@@ -512,7 +512,6 @@ fn own_description(doc: &mut Document, d: &mut Dictionary, made: &mut Vec<Object
 const PARTS_DEEP: usize = 8;
 const PARTS_MOST: usize = 400_000;
 
-/// Values that stand in objects of their own are written into the dictionary itself (streams stay where they are).
 fn own_values(doc: &Document, d: &mut Dictionary, apart: &[&[u8]], left: &mut usize) -> Result<(), String> {
     d.iter_mut().filter(|(k, _)| !apart.contains(&k.as_slice())).try_for_each(|(_, v)| own_value(doc, v, 0, left))
 }
@@ -537,8 +536,6 @@ fn own_value(doc: &Document, o: &mut Object, depth: usize, left: &mut usize) -> 
     }
 }
 
-/// Gives a font copies of its own of everything it is made of, so that it can be changed without another one. The
-/// new objects are written into the list `made`.
 fn own_parts(doc: &mut Document, f: ObjectId, made: &mut Vec<ObjectId>) -> Result<(), String> {
     let mut fd = doc.get_dictionary(f).map_err(|_| "a font that cannot be read".to_string())?.clone();
     let mut left = PARTS_MOST;
