@@ -58,6 +58,7 @@ mod shapes;
 #[cfg(test)]
 mod shared;
 mod shot;
+mod sights;
 #[cfg(test)]
 mod sources;
 mod std14;

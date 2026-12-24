@@ -6,7 +6,9 @@ use crate::clean::CoverPage;
 use lopdf::dictionary;
 
 fn covered(tag: &str, pdf: &[u8], rects: Vec<[f64; 4]>) -> anyhow::Result<Copy> {
-    try_way(tag, pdf, vec![CoverPage { page: 0, rects }], false, false)
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    try_way(&format!("{tag}-{run}"), pdf, vec![CoverPage { page: 0, rects }], false, false)
 }
 
 fn with_table(d: &[u8], tag: &[u8; 4], table: &[u8]) -> Vec<u8> {
@@ -227,7 +229,7 @@ fn a_stamp_in_a_layer_that_is_switched_off_is_drawn_nowhere() {
         let mut m = Maker::new();
         let layer = m.add(dictionary! {"Type" => "OCG", "Name" => Object::string_literal("Draft")});
         let look = form_of(&mut m, "0 g 0 0 100 100 re f", Dictionary::new());
-        let mut stamp = |m: &mut Maker, on: ObjectId, off: bool| {
+        let stamp = |m: &mut Maker, on: ObjectId, off: bool| {
             let look = if off && on_look {
                 let mut s = m.doc.get_object(look).unwrap().as_stream().unwrap().clone();
                 s.dict.set("OC", layer);
@@ -261,4 +263,156 @@ fn a_stamp_in_a_layer_that_is_switched_off_is_drawn_nowhere() {
         }
         assert!(super::shared::told(&c).contains("layers that are switched off"));
     }
+}
+
+const INK: (usize, usize) = (480, 160);
+
+fn ink(turn: f64, size: (usize, usize)) -> Vec<u8> {
+    let mut wide = vec![255u8; INK.0 * INK.1];
+    for k in 0..6000 {
+        let t = k as f64 / 6000.0;
+        let x = 20.0 + t * 430.0 + 18.0 * (t * 41.0 * turn).sin();
+        let y = 80.0 + 34.0 * (t * 57.0 * turn).cos() + 24.0 * (t * 23.0 + turn).sin();
+        for (dx, dy) in (0..36).map(|d| (d % 6, d / 6)) {
+            wide[(y as usize + dy) * INK.0 + x as usize + dx] = 20;
+        }
+    }
+    let part = |k: usize, to: usize, of: usize| (k * of / to)..((k + 1) * of / to).max(k * of / to + 1);
+    (0..size.1)
+        .flat_map(|y| (0..size.0).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let all: Vec<u32> = part(y, size.1, INK.1).flat_map(|v| part(x, size.0, INK.0).map(move |u| (u, v))).map(|(u, v)| wide[v * INK.0 + u] as u32).collect();
+            (all.iter().sum::<u32>() / all.len() as u32) as u8
+        })
+        .collect()
+}
+
+fn grey(dots: Vec<u8>, size: (usize, usize)) -> Stream {
+    let d = dictionary! {"Type" => "XObject", "Subtype" => "Image", "Width" => size.0 as i64, "Height" => size.1 as i64, "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8};
+    Stream::new(d, dots)
+}
+
+fn packed(mut s: Stream) -> Stream {
+    s.compress().unwrap();
+    s
+}
+
+const SIGNED: &str = "q 240 0 0 80 100 420 cm /X Do Q";
+
+fn signed_twice(first: Stream, second: &dyn Fn(&mut Maker, ObjectId)) -> Look {
+    let mut m = Maker::new();
+    let a = m.add(first);
+    m.page(SIGNED, xobject(a));
+    let p = m.page(OTHER, Dictionary::new());
+    second(&mut m, p);
+    look_of(&covered("signed-twice", &m.save(Dictionary::new()), vec![[100.0 / 612.0, 1.0 - 500.0 / 792.0, 240.0 / 612.0, 80.0 / 792.0]]).unwrap(), 2)
+}
+
+fn drawn_with(m: &mut Maker, page: ObjectId, text: &str, list: &str, lists: Dictionary) {
+    let body = m.stream(Dictionary::new(), format!("{OTHER} {text}"));
+    let d = m.doc.get_dictionary_mut(page).unwrap();
+    d.set("Contents", body);
+    d.get_mut(b"Resources").unwrap().as_dict_mut().unwrap().set(list, lists);
+}
+
+fn transparent(m: &mut Maker, mask: Stream) -> ObjectId {
+    let mask = m.add(mask);
+    let size = (30usize, 10usize);
+    let mut base = grey(vec![40; size.0 * size.1], size);
+    base.dict.set("SMask", mask);
+    m.add(base)
+}
+
+fn turned(dots: Vec<u8>) -> Vec<u8> {
+    dots.into_iter().map(|v| 255 - v).collect()
+}
+
+fn stencil(dots: &[u8]) -> Stream {
+    let bits: Vec<u8> = dots.chunks(8).map(|c| c.iter().enumerate().fold(0, |a, (k, v)| a | (u8::from(*v > 128) << (7 - k)))).collect();
+    Stream::new(dictionary! {"Type" => "XObject", "Subtype" => "Image", "Width" => INK.0 as i64, "Height" => INK.1 as i64, "ImageMask" => true, "BitsPerComponent" => 1}, bits)
+}
+
+#[test]
+fn the_same_dots_packed_again_tie_a_page_wherever_they_stand() {
+    let first = || grey(ink(1.0, INK), INK);
+    let again = || packed(first());
+    let ways: [(&str, &dyn Fn(&mut Maker, ObjectId)); 7] = [
+        ("page", &|m, p| {
+            let b = m.add(again());
+            drawn_with(m, p, SIGNED, "XObject", xobject(b).get(b"XObject").unwrap().as_dict().unwrap().clone());
+        }),
+        ("form", &|m, p| {
+            let b = m.add(again());
+            let f = form_of(m, SIGNED, xobject(b));
+            drawn_with(m, p, "/F Do", "XObject", dictionary! {"F" => f});
+        }),
+        ("stamp", &|m, p| {
+            let b = m.add(again());
+            let f = form_of(m, "q 612 0 0 792 0 0 cm /X Do Q", xobject(b));
+            let a = m.add(dictionary! {"Type" => "Annot", "Subtype" => "Stamp", "Rect" => four([300, 500, 540, 580]), "F" => 4, "AP" => dictionary! {"N" => f}});
+            m.doc.get_dictionary_mut(p).unwrap().set("Annots", vec![a.into()]);
+        }),
+        ("pattern", &|m, p| {
+            let b = m.add(again());
+            let d = dictionary! {"Type" => "Pattern", "PatternType" => 1, "PaintType" => 1, "TilingType" => 1, "BBox" => four([0, 0, 240, 80]), "XStep" => 240, "YStep" => 80, "Resources" => xobject(b)};
+            let t = m.stream(d, "q 240 0 0 80 0 0 cm /X Do Q");
+            drawn_with(m, p, "/Pattern cs /P scn 0 200 480 160 re f", "Pattern", dictionary! {"P" => t});
+        }),
+        ("soft-mask", &|m, p| {
+            let b = m.add(again());
+            let f = form_of(m, SIGNED, xobject(b));
+            m.doc.get_object_mut(f).unwrap().as_stream_mut().unwrap().dict.set("Group", dictionary! {"S" => "Transparency", "CS" => "DeviceGray"});
+            let g = dictionary! {"SMask" => dictionary! {"S" => "Luminosity", "G" => f}};
+            drawn_with(m, p, "q /G gs 0 0 1 rg 100 420 240 80 re f Q", "ExtGState", dictionary! {"G" => g});
+        }),
+        ("mask", &|m, p| {
+            let b = transparent(m, packed(grey(turned(ink(1.0, INK)), INK)));
+            drawn_with(m, p, SIGNED, "XObject", dictionary! {"X" => b});
+        }),
+        ("letter", &|m, p| {
+            let b = m.add(again());
+            let one = m.stream(Dictionary::new(), "1000 0 0 0 1000 1000 d0 q 1000 0 0 333 0 0 cm /X Do Q");
+            let font = m.add(dictionary! {
+                "Type" => "Font", "Subtype" => "Type3", "FontBBox" => four([0, 0, 1000, 1000]), "FontMatrix" => vec![Object::Real(0.001), 0.into(), 0.into(), Object::Real(0.001), 0.into(), 0.into()],
+                "FirstChar" => 65, "LastChar" => 65, "Widths" => vec![Object::Integer(1000)], "CharProcs" => dictionary! {"a" => one}, "Resources" => xobject(b),
+                "Encoding" => dictionary! {"Type" => "Encoding", "Differences" => vec![Object::Integer(65), "a".into()]},
+            });
+            let body = m.stream(Dictionary::new(), "BT /T3 240 Tf 100 420 Td (A) Tj ET");
+            let d = m.doc.get_dictionary_mut(p).unwrap();
+            d.set("Contents", body);
+            d.get_mut(b"Resources").unwrap().as_dict_mut().unwrap().set("Font", dictionary! {"T3" => font});
+        }),
+    ];
+    let free: Vec<&str> = ways.iter().filter(|(_, second)| signed_twice(first(), second) != Look::Picture).map(|w| w.0).collect();
+    assert!(free.is_empty(), "not recognised: {free:?}");
+    let on_stencil = signed_twice(stencil(&ink(1.0, INK)), &|m, p| {
+        let b = m.add(packed(stencil(&ink(1.0, INK))));
+        drawn_with(m, p, SIGNED, "XObject", dictionary! {"X" => b});
+    });
+    assert_eq!(on_stencil, Look::Picture);
+}
+
+#[test]
+fn a_covered_picture_ties_its_smaller_copies_and_no_other_picture() {
+    let show = |second: Stream| {
+        signed_twice(grey(ink(1.0, INK), INK), &|m, p| {
+            let b = m.add(second.clone());
+            drawn_with(m, p, SIGNED, "XObject", dictionary! {"X" => b});
+        })
+    };
+    for size in [(432, 144), (240, 80), (173, 58), (120, 40)] {
+        assert_eq!(show(grey(ink(1.0, size), size)), Look::Picture, "{size:?}");
+        assert_eq!(show(grey(ink(1.0, size).into_iter().map(|v| 40 + v / 2).collect(), size)), Look::Picture, "{size:?}, paler");
+    }
+    for turn in [1.3, 0.7, 2.1] {
+        for size in [INK, (240, 80)] {
+            assert_eq!(show(grey(ink(turn, size), size)), Look::Text, "{turn} {size:?}");
+        }
+    }
+    let small = (240, 80);
+    let masked = signed_twice(grey(ink(1.0, INK), INK), &|m, p| {
+        let b = transparent(m, grey(turned(ink(1.0, small)), small));
+        drawn_with(m, p, SIGNED, "XObject", dictionary! {"X" => b});
+    });
+    assert_eq!(masked, Look::Picture);
 }

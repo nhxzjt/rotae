@@ -1,26 +1,22 @@
 use super::content::{bounds_of, decode, known, meets, mul, num, Mat, Rect, ID};
 use super::font::Font;
 use super::lists::{self, dict_of};
+use super::sights::{masks_of, Sight, Sights, FEW_DOTS};
 use super::{bands, from_user, gate, numbers, rotation, to_user, visible_box};
 use crate::clean::limits::Clock;
 use anyhow::Result;
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
-use pdfium_render::prelude::{PdfPageObject, PdfPageObjectCommon};
+use pdfium_render::prelude::PdfPageObjectCommon;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 const DEEPEST: usize = 24;
 const LARGEST: usize = 256 << 20;
-const FEW_DOTS: i64 = 64;
 const LONG_SHAPE: usize = 64;
 const LETTER_SHAPE: usize = 6;
 const RUN: usize = 5;
-const GRID: usize = 96;
-const SAME_SHAPE: f64 = 0.03;
-const SAME_TONE: u8 = 4;
-const TONE_SHARE: u8 = 10;
 const SLACK: f64 = 0.5;
 const NEAR: f64 = 2.0;
 const BELOW: f64 = -0.35;
@@ -55,7 +51,7 @@ fn name_in<'a>(doc: &'a Document, d: &'a Dictionary, k: &[u8]) -> &'a [u8] {
     d.get(k).ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| o.as_name().ok()).unwrap_or(b"")
 }
 
-fn whole(doc: &Document, d: &Dictionary, k: &[u8]) -> i64 {
+pub fn whole(doc: &Document, d: &Dictionary, k: &[u8]) -> i64 {
     d.get(k).ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| num(o)).unwrap_or(0.0) as i64
 }
 
@@ -206,11 +202,13 @@ struct Reader<'a> {
     keys: HashMap<ObjectId, Vec<Part>>,
     used: HashMap<ObjectId, Rc<Parts>>,
     fonts: HashMap<ObjectId, Rc<Letters>>,
+    pictures: HashSet<ObjectId>,
+    has_inside: bool,
 }
 
 impl<'a> Reader<'a> {
     fn new(doc: &'a Document) -> Self {
-        Reader { doc, keys: HashMap::new(), used: HashMap::new(), fonts: HashMap::new() }
+        Reader { doc, keys: HashMap::new(), used: HashMap::new(), fonts: HashMap::new(), pictures: HashSet::new(), has_inside: false }
     }
 
     fn stream(&self, id: ObjectId) -> Option<&'a Stream> {
@@ -231,7 +229,8 @@ impl<'a> Reader<'a> {
 
     fn picture(&mut self, id: ObjectId) -> Vec<Part> {
         let Some(s) = self.stream(id) else { return Vec::new() };
-        let masks = [b"SMask".as_slice(), b"Mask"].iter().filter_map(|k| s.dict.get(k).ok()?.as_reference().ok()).filter(|m| self.stream(*m).is_some()).collect::<Vec<_>>();
+        let masks = masks_of(self.doc, s);
+        self.pictures.insert(id);
         let mut out = self.parts(id);
         masks.into_iter().for_each(|m| out.extend(self.parts(m)));
         out
@@ -240,11 +239,27 @@ impl<'a> Reader<'a> {
     fn below(&mut self, o: &Object) -> Parts {
         let doc = self.doc;
         let ids: Vec<ObjectId> = lists::reach_of(doc, o).into_iter().filter(|id| self.stream(*id).is_some_and(draws)).collect();
+        let pictures: Vec<(ObjectId, &Stream)> = ids.iter().filter_map(|id| Some((*id, self.stream(*id).filter(|s| is_picture(doc, s))?))).collect();
+        let masks: HashSet<ObjectId> = pictures.iter().flat_map(|(_, s)| masks_of(doc, s)).collect();
+        self.pictures.extend(pictures.iter().map(|(id, _)| *id).filter(|id| !masks.contains(id)));
         ids.into_iter().flat_map(|id| self.parts(id)).collect()
+    }
+
+    fn pictures_in(&self, parts: &Parts) -> Vec<ObjectId> {
+        let mut out: Vec<ObjectId> = parts.iter().filter_map(|p| if let Part::Object(id) = p { Some(*id) } else { None }).filter(|id| self.pictures.contains(id)).collect();
+        out.sort_unstable();
+        out
+    }
+
+    fn inside(&mut self, op: &Operation) -> Option<Part> {
+        let p = inline_picture(op);
+        self.has_inside |= p.is_some();
+        p
     }
 
     fn everything(&mut self, page: ObjectId) -> Parts {
         let doc = self.doc;
+        self.has_inside = true;
         let mut out = self.below(&Object::Dictionary(lists::page_lists(doc, page)));
         if let Ok(a) = doc.get_dictionary(page).and_then(|d| d.get(b"Annots")) {
             out.extend(self.below(a));
@@ -348,7 +363,7 @@ impl<'a> Reader<'a> {
                         out.extend(self.letters(f, res, deep)?.parts.iter());
                     }
                 }
-                "BI" if !letter => out.extend(inline_picture(op)),
+                "BI" if !letter => out.extend(self.inside(op)),
                 "m" | "l" | "c" | "v" | "y" if !letter => shapes.add(op),
                 "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" if !letter => out.extend(shapes.end()),
                 _ => {}
@@ -515,7 +530,7 @@ impl<'a> Under<'_, 'a> {
                     self.paint(g.clip, &[&soft, &own], &[]);
                 }
                 "BI" => {
-                    let own: Parts = inline_picture(op).into_iter().collect();
+                    let own: Parts = self.r.inside(op).into_iter().collect();
                     let (soft, fill) = (g.soft.clone(), g.fill.clone());
                     let at = bounds_of(&g.m, 0.0, 0.0, 1.0, 1.0);
                     let above = if own.is_empty() && !ends_under(&at, self.boxes) { &[] } else { over.as_slice() };
@@ -680,47 +695,8 @@ fn read_alike(d: &[u8], index: usize, bars: &[[f64; 4]], met: &[Rect], vis: &Rec
     Ok(things.iter().all(|t| seen.iter().any(|s| t[0] <= s[2] + x && t[2] >= s[0] - x && t[1] <= s[3] + y && t[3] >= s[1] - y)))
 }
 
-struct Tone {
-    shape: f64,
-    range: u8,
-    cells: Vec<u8>,
-}
-
-impl Tone {
-    fn of(o: &PdfPageObject, near: &[Tone]) -> Option<Tone> {
-        let i = o.as_image_object()?;
-        let (w, h) = (i.width().ok()? as f64, i.height().ok()? as f64);
-        let shape = w / h;
-        if w * h <= FEW_DOTS as f64 || !near.is_empty() && !near.iter().any(|t| (t.shape / shape - 1.0).abs() <= SAME_SHAPE) {
-            return None;
-        }
-        let g = i.get_raw_image().ok()?.to_luma8();
-        let (w, h) = (g.width() as usize, g.height() as usize);
-        let part = |k: usize, most: usize| {
-            let from = k * most / GRID;
-            from..((k + 1) * most / GRID).max(from + 1).min(most)
-        };
-        let dots = g.as_raw();
-        let mean = |x: usize, y: usize| {
-            let (xs, ys) = (part(x, w), part(y, h));
-            let n = (xs.len() * ys.len()).max(1) as u64;
-            (ys.map(|y| dots[y * w + xs.start..y * w + xs.end].iter().map(|v| *v as u64).sum::<u64>()).sum::<u64>() / n) as u8
-        };
-        let cells: Vec<u8> = (0..GRID).flat_map(|y| (0..GRID).map(move |x| (x, y))).map(|(x, y)| mean(x, y)).collect();
-        let (low, high) = (cells.iter().min()?, cells.iter().max()?);
-        let range = high - low;
-        (range > SAME_TONE).then_some(Tone { shape, range, cells })
-    }
-
-    fn is_like(&self, o: &Tone) -> bool {
-        let most = (self.range / TONE_SHARE).max(SAME_TONE);
-        (self.shape / o.shape - 1.0).abs() <= SAME_SHAPE && self.cells.iter().zip(&o.cells).all(|(a, b)| a.abs_diff(*b) <= most)
-    }
-}
-
-fn same_pictures(d: &[u8], bars: &BTreeMap<usize, Vec<[f64; 4]>>, known: &BTreeSet<usize>, clock: Clock) -> Result<BTreeSet<usize>> {
+fn same_pictures_inside(d: &[u8], bars: &BTreeMap<usize, Vec<[f64; 4]>>, hot: &mut Vec<Rc<Sight>>, known: &BTreeSet<usize>, clock: Clock) -> Result<BTreeSet<usize>> {
     let pdf = gate::open(d)?;
-    let mut hot: Vec<Tone> = Vec::new();
     for (index, rects) in bars {
         clock.check()?;
         let page = gate::page_of(&pdf, *index)?;
@@ -732,7 +708,7 @@ fn same_pictures(d: &[u8], bars: &BTreeMap<usize, Vec<[f64; 4]>>, known: &BTreeS
                 .map(|q| q.to_rect())
                 .map(|r| bounds_of(&mul(m, &to_shown), r.left().value as f64, r.bottom().value as f64, r.right().value as f64, r.top().value as f64));
             if at.is_some_and(|r| rects.iter().any(|b| r[0] <= b[0] + b[2] && r[2] >= b[0] && r[1] <= b[1] + b[3] && r[3] >= b[1])) {
-                hot.extend(Tone::of(o, &[]));
+                hot.extend(Sight::of_thing(o, &[]).map(Rc::new));
             }
             true
         });
@@ -744,7 +720,7 @@ fn same_pictures(d: &[u8], bars: &BTreeMap<usize, Vec<[f64; 4]>>, known: &BTreeS
     for index in (0..pdf.pages().len() as usize).filter(|i| !bars.contains_key(i) && !known.contains(i)) {
         clock.check()?;
         gate::each_thing(&gate::page_of(&pdf, index)?, &mut |o, _| {
-            let like = Tone::of(o, &hot).is_some_and(|t| hot.iter().any(|h| h.is_like(&t)));
+            let like = Sight::of_thing(o, hot).is_some_and(|t| hot.iter().any(|h| h.is_like(&t)));
             if like {
                 out.insert(index);
             }
@@ -796,17 +772,33 @@ pub fn find(doc: &Document, d: &[u8], bars: &BTreeMap<usize, Vec<[f64; 4]>>, clo
             Part::Drawing(_) => {}
         }
     }
+    let mut free: Vec<(usize, Vec<ObjectId>)> = Vec::new();
     for (no, page) in &pages {
         let index = *no as usize - 1;
         if hot.is_empty() || bars.contains_key(&index) {
             continue;
         }
         clock.check()?;
-        if r.of_page(*page).iter().any(|p| hot.contains(p)) {
+        let parts = r.of_page(*page);
+        if parts.iter().any(|p| hot.contains(p)) {
             out.pages.insert(index);
+        } else {
+            free.push((index, r.pictures_in(&parts)));
         }
     }
-    let again = same_pictures(d, bars, &out.pages, clock)?;
-    out.pages.extend(again);
+    let mut sights = Sights::new(doc);
+    let mut covered: Vec<Rc<Sight>> = r.pictures_in(&hot).into_iter().filter_map(|id| sights.of(id, None)).filter(|s| s.tells()).collect();
+    if !covered.is_empty() {
+        for (index, ids) in free {
+            clock.check()?;
+            if ids.into_iter().any(|id| sights.of(id, Some(&covered)).is_some_and(|s| covered.iter().any(|h| h.is_like(&s)))) {
+                out.pages.insert(index);
+            }
+        }
+    }
+    if r.has_inside {
+        let again = same_pictures_inside(d, bars, &mut covered, &out.pages, clock)?;
+        out.pages.extend(again);
+    }
     Ok(out)
 }
