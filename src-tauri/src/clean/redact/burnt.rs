@@ -16,7 +16,7 @@ const NAMED: &str = "a name inside it holds a covered word";
 const CHOSEN: &str = "you chose to turn every page into a picture";
 const LOOK_THERE: &str = "what you covered may still be seen here, so look at this page in the copy and cover it there too";
 const LOOK_ELSEWHERE: &str =
-    "The same picture or drawing on another page is only recognised when it is stored the same way or has the same dots, so look at the other pages before you pass the copy on";
+    "The same picture on another page, or a smaller copy of it, is usually recognised, but not when it is turned, cropped or changed, so look at the other pages before you pass the copy on";
 
 #[derive(Serialize, Debug, Clone, Default)]
 pub struct Told {

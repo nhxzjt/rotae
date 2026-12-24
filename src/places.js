@@ -37,4 +37,4 @@ export function warningsOf(found) {
   return out;
 }
 
-export const SAME_PICTURE = 'A picture or drawing is only recognised on another page when it is stored the same way or has the same dots. In another size, or drawn anew, it may be missed: look at the other pages before you pass the copy on.';
+export const SAME_PICTURE = 'A picture is usually recognised on another page when it is the same one or a smaller copy of it, a drawing when it is repeated unchanged. Turned, mirrored, cropped or changed in colour it may be missed: look at the other pages before you pass the copy on.';

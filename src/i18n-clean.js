@@ -15,7 +15,7 @@ export const CLEAN = {
   'Cover all of them': 'Che tất cả',
   'The search for other places failed. Look at the other pages yourself.': 'Không tìm được các chỗ khác. Bạn hãy tự xem các trang còn lại.',
   'The name of the file holds a covered word, and the copy keeps that name. Rename the copy before you pass it on.': 'Tên file có chữ bạn đã che, và bản sao vẫn mang tên đó. Hãy đổi tên bản sao trước khi gửi đi.',
-  'A picture or drawing is only recognised on another page when it is stored the same way or has the same dots. In another size, or drawn anew, it may be missed: look at the other pages before you pass the copy on.': 'Rotae chỉ nhận ra một ảnh hay hình vẽ ở trang khác khi nó được lưu y hệt hoặc có cùng các điểm ảnh. Nếu khác cỡ hoặc được vẽ lại thì có thể bị sót: hãy xem các trang khác trước khi gửi bản sao đi.',
+  'A picture is usually recognised on another page when it is the same one or a smaller copy of it, a drawing when it is repeated unchanged. Turned, mirrored, cropped or changed in colour it may be missed: look at the other pages before you pass the copy on.': 'Rotae thường nhận ra một ảnh ở trang khác khi đó là chính ảnh ấy hoặc bản thu nhỏ của nó, và một hình vẽ khi nó được lặp lại y nguyên. Nếu bị xoay, lật, cắt bớt hoặc đổi màu thì có thể bị bỏ sót: hãy xem các trang khác trước khi gửi bản sao đi.',
   'Whole file': 'Cả file',
   'Turn every page into a picture': 'Biến mọi trang thành ảnh',
   'The safest choice: nothing of the old file is left in the copy but what can be seen. No page can be searched or copied from any more.': 'Cách an toàn nhất: bản sao không còn gì của file cũ ngoài những gì nhìn thấy được. Chữ trên các trang không tìm kiếm hay sao chép được nữa.',
@@ -27,7 +27,7 @@ export const CLEAN = {
   'a covered word stands inside a pattern or a mask on it, or the text in there cannot be read': 'trên trang có chữ đã che nằm trong hoạ tiết hoặc mặt nạ, hoặc chữ trong đó không đọc được',
   'you chose to turn every page into a picture': 'bạn đã chọn biến mọi trang thành ảnh',
   'what you covered may still be seen here, so look at this page in the copy and cover it there too': 'phần bạn đã che có thể vẫn còn thấy ở đây, hãy xem trang này trong bản sao rồi che cả ở đó',
-  'The same picture or drawing on another page is only recognised when it is stored the same way or has the same dots, so look at the other pages before you pass the copy on': 'Rotae chỉ nhận ra cùng một ảnh hay hình vẽ ở trang khác khi nó được lưu y hệt hoặc có cùng các điểm ảnh, nên hãy xem các trang khác trước khi gửi bản sao đi',
+  'The same picture on another page, or a smaller copy of it, is usually recognised, but not when it is turned, cropped or changed, so look at the other pages before you pass the copy on': 'Rotae thường nhận ra cùng một ảnh, hoặc bản thu nhỏ của nó, ở trang khác, nhưng không nhận ra khi ảnh bị xoay, cắt bớt hoặc chỉnh sửa, nên hãy xem các trang khác trước khi gửi bản sao đi',
   'Nothing to remove: the file gave nothing away that Clean can find': 'Không có gì để xoá: Rotae không thấy file này để lộ điều gì',
 
   'covering parts of this PDF takes longer than Clean allows': 'che PDF này mất quá nhiều thời gian',
