@@ -6,6 +6,7 @@
 //! What a person with a hex editor and the fonts could still learn from the copy is kept small on purpose: see
 //! `layout.rs`, which says what every number written for a line with a covered word follows from.
 
+use super::deep::{Looked, Paint, Reach};
 use super::font::Font;
 use super::layout::{plan_page, Out, Plan};
 use lopdf::content::{Content, Operation};
@@ -70,6 +71,8 @@ struct Gs {
     clips: Vec<usize>,
     /// Line width, in user space units.
     lw: f64,
+    fill: Paint,
+    stroke: Paint,
 }
 
 #[derive(Default, Debug)]
@@ -119,6 +122,8 @@ pub struct Walker<'a> {
     solid: Vec<bool>,
     painted: std::collections::BTreeSet<(usize, usize)>,
     pub gone_pictures: Vec<Rect>,
+    looked: Looked,
+    reaches: HashMap<String, Reach>,
     /// Things that make the page worth a picture of its new self, not a failure of the layout.
     pub soft: Vec<String>,
     /// Pictures that hide what lies below them: at which instruction each is drawn, and where.
@@ -416,6 +421,8 @@ impl<'a> Walker<'a> {
             solid: Vec::new(),
             painted: Default::default(),
             gone_pictures: Vec::new(),
+            looked: Looked::default(),
+            reaches: HashMap::new(),
             soft: Vec::new(),
             over: Vec::new(),
             at: 0,
@@ -429,6 +436,59 @@ impl<'a> Walker<'a> {
         let free = self.plan.parts.iter().flat_map(|p| p.free.iter().copied());
         let bare = empty.chain(free).map(|rect| super::pixels::Spot { rect, over_text: false, covered: Vec::new() });
         bare.chain(self.plan.lines.iter().map(|l| super::pixels::Spot { rect: l.place(), over_text: true, covered: l.covered() })).collect()
+    }
+
+    fn open(&self, clips: &[usize]) -> Rect {
+        let rects = clips.iter().filter_map(|c| self.clip_rects.get(*c).copied().flatten());
+        rects.fold(self.page, |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])])
+    }
+
+    fn paint_state(&self, op: &Operation, res: &Dictionary, gs: &mut Gs) -> Result<(), Unsure> {
+        match op.operator.as_str() {
+            "scn" | "SCN" => {
+                let (paint, rich) = self.looked.colour(self.doc, res, op, 0)?;
+                if rich {
+                    return unsure("a pattern with text or a picture in it");
+                }
+                if op.operator == "scn" {
+                    gs.fill = paint;
+                } else {
+                    gs.stroke = paint;
+                }
+            }
+            "g" | "rg" | "k" | "cs" | "sc" => gs.fill = Paint::Plain,
+            "G" | "RG" | "K" | "CS" | "SC" => gs.stroke = Paint::Plain,
+            "gs" => {
+                if let Some((found, group)) = self.looked.state(self.doc, res, op, 0)? {
+                    if found.rich() {
+                        return unsure("a mask with text or a picture in it");
+                    }
+                    if meets(&self.do_bounds(&gs.ctm, Some(group)), self.boxes) {
+                        return unsure("a mask under a box");
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn letter_reaches_a_box(&mut self, res: &Dictionary, name: &[u8], code: u32, m: &Mat, gs: &Gs, ab: &Rect) -> bool {
+        let key = self.font_key(res, name);
+        if !self.reaches.contains_key(&key) {
+            let r = self.dict_in(res, b"Font").and_then(|fd| fd.get(name).ok()).and_then(|o| super::lists::dict_of(self.doc, o)).map(|d| super::deep::glyph_reach(self.doc, d));
+            self.reaches.insert(key.clone(), r.unwrap_or_default());
+        }
+        match self.reaches[&key].get(&code) {
+            None => false,
+            Some(None) => true,
+            Some(Some(r)) => {
+                let place = mul(&[gs.fs * gs.th, 0.0, 0.0, gs.fs, 0.0, gs.rise], m);
+                let far = bounds_of(&place, r[0], r[1], r[2], r[3]);
+                let slack = 0.3 * (ab[3] - ab[1]).min(ab[2] - ab[0]).max(1.0);
+                !holds(ab, &far, slack) && self.boxes.iter().any(|b| over(&far, b))
+            }
+        }
     }
 
     fn beside(&self) -> impl Iterator<Item = Rect> + '_ {
@@ -564,7 +624,7 @@ impl<'a> Walker<'a> {
 
     fn walk(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
-        let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0, clips: Vec::new(), lw: 1.0 };
+        let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0, clips: Vec::new(), lw: 1.0, fill: Paint::Plain, stroke: Paint::Plain };
         let mut stack: Vec<Gs> = Vec::new();
         let mut pend: Vec<Operation> = Vec::new();
         let mut clip = false;
@@ -607,8 +667,12 @@ impl<'a> Walker<'a> {
                     let name = a.first().and_then(|o| o.as_name().ok()).unwrap_or(b"");
                     let x = self.dict_in(res, b"XObject").and_then(|d| d.get(name).ok()).and_then(|o| self.doc.dereference(o).ok()).and_then(|(_, o)| o.as_stream().ok());
                     let image = x.is_some_and(|s| s.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Image"));
-                    if self.hook_do(&gs.ctm, x, 0)? && !image {
+                    let target = self.dict_in(res, b"XObject").and_then(|d| d.get(name).ok());
+                    if self.hook_do(&gs.ctm, x, target)? && !image {
                         return unsure("a picture or a form under a box");
+                    }
+                    if image && gs.fill == Paint::Deep && meets(&bounds_of(&gs.ctm, 0.0, 0.0, 1.0, 1.0), self.boxes) {
+                        return unsure("a pattern under a box");
                     }
                     let b = self.do_bounds(&gs.ctm, x);
                     if self.collect {
@@ -640,11 +704,10 @@ impl<'a> Walker<'a> {
                 }
                 "sh" => {
                     // a gradient fills what the clips leave open: one that reaches past a covered text on every side is the ground below it
-                    let open = gs
-                        .clips
-                        .iter()
-                        .filter_map(|c| self.clip_rects.get(*c).copied().flatten())
-                        .fold(self.page, |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]);
+                    let open = self.open(&gs.clips);
+                    if !self.looked.gradient(self.doc, res, op) && meets(&open, self.boxes) {
+                        return unsure("a gradient that may hold a picture under a box");
+                    }
                     if self.collect {
                         // it has no end of its own: every clip around it cuts it
                         let everywhere = if super::planted("gradient_ends") { open } else { [-1e9, -1e9, 1e9, 1e9] };
@@ -673,6 +736,11 @@ impl<'a> Walker<'a> {
                     if paints && self.collect {
                         if let Some(b) = path_bounds(&p, &gs.ctm, if matches!(op.operator.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*") { gs.lw } else { 0.0 }) {
                             self.seen(&gs.clips, &b);
+                            let (fills, strokes) = (!matches!(op.operator.as_str(), "S" | "s"), !matches!(op.operator.as_str(), "f" | "F" | "f*"));
+                            if (fills && gs.fill == Paint::Deep || strokes && gs.stroke == Paint::Deep) && self.boxes.iter().any(|x| over(&b, x) && over(&self.open(&gs.clips), x))
+                            {
+                                return unsure("a pattern under a box");
+                            }
                         }
                     }
                     let mut clip_id = None;
@@ -715,21 +783,10 @@ impl<'a> Walker<'a> {
                         gs.clips.push(id);
                     }
                 }
-                "gs" => {
-                    let name = a.first().and_then(|o| o.as_name().ok()).unwrap_or(b"");
-                    let has_font = self
-                        .dict_in(res, b"ExtGState")
-                        .and_then(|d| d.get(name).ok())
-                        .and_then(|o| self.doc.dereference(o).ok())
-                        .and_then(|(_, o)| o.as_dict().ok())
-                        .map(|d| d.has(b"Font"))
-                        .unwrap_or(false);
-                    if has_font {
-                        return unsure("a font set through a graphics state");
-                    }
-                }
+                "gs" | "g" | "G" | "rg" | "RG" | "k" | "K" | "cs" | "CS" | "sc" | "SC" | "scn" | "SCN" => self.paint_state(op, res, &mut gs)?,
+                "J" | "j" | "M" | "d" | "ri" | "i" | "BDC" | "BMC" | "EMC" | "DP" | "MP" => {}
                 "d0" | "d1" => return unsure("glyph drawing instructions in a page"),
-                _ => {}
+                _ => return unsure("an instruction that is not known here"),
             }
             self.push_plain(op, res, &mut out);
             i += 1;
@@ -1166,8 +1223,8 @@ impl<'a> Walker<'a> {
     }
 
     /// For pictures and forms: true when the object lies under a box (or cannot be placed) and is not handled.
-    fn hook_do(&self, ctm: &Mat, x: Option<&lopdf::Stream>, depth: usize) -> Result<bool, Unsure> {
-        let Some(s) = x else { return Ok(true) };
+    fn hook_do(&self, ctm: &Mat, x: Option<&lopdf::Stream>, target: Option<&Object>) -> Result<bool, Unsure> {
+        let (Some(s), Some(target)) = (x, target) else { return Ok(true) };
         let sub = s.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok());
         if sub == Some(b"Image") {
             return Ok(meets(&bounds_of(ctm, 0.0, 0.0, 1.0, 1.0), self.boxes));
@@ -1190,61 +1247,16 @@ impl<'a> Walker<'a> {
             ID
         };
         let b = bounds_of(&mul(&m, ctm), bb[0].min(bb[2]), bb[1].min(bb[3]), bb[0].max(bb[2]), bb[1].max(bb[3]));
+        let found = self.looked.inside(self.doc, target, 0)?;
+        if found.aside {
+            return unsure("a pattern or a mask with text or a picture inside a form");
+        }
         if meets(&b, self.boxes) {
             return Ok(true);
         }
         // text drawn invisible inside a form that does not touch a box would stay: give up on the page
-        if self.form_hides_text(s, depth)? {
+        if found.hidden {
             return unsure("invisible text inside a form");
-        }
-        Ok(false)
-    }
-
-    fn form_hides_text(&self, s: &lopdf::Stream, depth: usize) -> Result<bool, Unsure> {
-        if depth > 6 {
-            return unsure("forms nested too deeply");
-        }
-        let Ok(bytes) = s.decompressed_content_with_limit(64 << 20) else { return unsure("a form that cannot be unpacked") };
-        let Ok(c) = Content::decode(&bytes).map(|c| known(c.operations)) else { return unsure("a form that cannot be read") };
-        let res = s.dict.get(b"Resources").ok().and_then(|o| self.doc.dereference(o).ok()).and_then(|(_, o)| o.as_dict().ok());
-        for op in &c {
-            match op.operator.as_str() {
-                "Tr" => {
-                    if op.operands.first().and_then(num).is_none_or(|v| !(0.0..3.0).contains(&v)) {
-                        return Ok(true);
-                    }
-                }
-                "Do" => {
-                    let name = op.operands.first().and_then(|o| o.as_name().ok()).unwrap_or(b"");
-                    let x = res
-                        .and_then(|r| self.dict_in(r, b"XObject"))
-                        .and_then(|d| d.get(name).ok())
-                        .and_then(|o| self.doc.dereference(o).ok())
-                        .and_then(|(_, o)| o.as_stream().ok());
-                    match x {
-                        Some(f) if f.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Form") => {
-                            if self.form_hides_text(f, depth + 1)? {
-                                return Ok(true);
-                            }
-                        }
-                        Some(_) => {}
-                        None => return unsure("a form that draws a missing object"),
-                    }
-                }
-                "gs" => {
-                    let name = op.operands.first().and_then(|o| o.as_name().ok()).unwrap_or(b"");
-                    if res
-                        .and_then(|r| self.dict_in(r, b"ExtGState"))
-                        .and_then(|d| d.get(name).ok())
-                        .and_then(|o| self.doc.dereference(o).ok())
-                        .and_then(|(_, o)| o.as_dict().ok())
-                        .is_some_and(|d| d.has(b"Font"))
-                    {
-                        return Ok(true);
-                    }
-                }
-                _ => {}
-            }
         }
         Ok(false)
     }
@@ -1554,6 +1566,13 @@ impl<'a> Walker<'a> {
                                             _ => return unsure("a font that is not an object of its own"),
                                         }
                                     }
+                                    let tiled = gs.tr != 1 && gs.fill == Paint::Deep || gs.tr != 0 && gs.stroke == Paint::Deep;
+                                    if hit && tiled {
+                                        return unsure("a pattern under a box");
+                                    }
+                                    if !hit && self.letter_reaches_a_box(res, &name, code, &m, gs, &ab) {
+                                        return unsure("a letter that paints far from its place");
+                                    }
                                     if hit {
                                         self.stats.glyphs += 1;
                                     } else if hidden {
@@ -1599,7 +1618,10 @@ impl<'a> Walker<'a> {
                     }
                 }
                 o if !allowed_in_text(o) => return unsure("an instruction inside text that is not allowed there"),
-                _ => ev.push(Ev::Other(k)),
+                _ => {
+                    self.paint_state(op, res, gs)?;
+                    ev.push(Ev::Other(k));
+                }
             }
         }
         Ok((ev, gl))

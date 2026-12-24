@@ -952,9 +952,9 @@ fn instructions_that_pdf_does_not_know_are_not_in_the_copy() {
     };
     assert_eq!(made("Alice Example"), made("Bo"));
     FAULT.with(|f| f.set("unknown_instructions"));
-    let seen = made("Alice Example") != made("Bo");
+    let o = run_one(&page(&format!("(Alice Example) zz {LINE}")), vec![secret_box()]);
     FAULT.with(|f| f.set(""));
-    assert!(seen, "the planted fault must be seen");
+    assert!(kind_is_picture(&o, "an instruction that is not known here"), "the planted fault must be seen: {:?}", o.pages);
 }
 
 /// A line that runs up the page is covered along its own direction, so the length of the word under the box shows

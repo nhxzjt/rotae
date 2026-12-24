@@ -10,6 +10,7 @@ mod attack;
 mod beside;
 mod cff;
 mod content;
+mod deep;
 #[cfg(test)]
 mod drawn;
 mod find;
@@ -23,6 +24,8 @@ mod pixels;
 #[cfg(test)]
 mod proof;
 mod settle;
+#[cfg(test)]
+mod sources;
 mod std14;
 #[cfg(test)]
 mod tests;

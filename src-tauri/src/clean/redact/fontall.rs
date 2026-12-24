@@ -108,7 +108,7 @@ fn decoded(doc: &Document, enc: Object, codes: &[u8]) -> Vec<Option<char>> {
 }
 
 /// The glyph names that an encoding gives to single codes.
-fn named_codes(doc: &Document, fd: &Dictionary) -> BTreeMap<u32, Vec<u8>> {
+pub(super) fn named_codes(doc: &Document, fd: &Dictionary) -> BTreeMap<u32, Vec<u8>> {
     let mut out = BTreeMap::new();
     let list = fd.get(b"Encoding").ok().and_then(|o| dict_of(doc, o)).and_then(|e| e.get(b"Differences").ok()).and_then(|o| doc.dereference(o).ok());
     let Some((_, Object::Array(a))) = list else { return out };

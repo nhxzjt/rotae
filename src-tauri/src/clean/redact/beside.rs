@@ -9,6 +9,7 @@ pub(super) const NAME: &str = "Zanzibarov";
 pub(super) struct Maker {
     pub doc: Document,
     pub font: ObjectId,
+    pub other: Option<ObjectId>,
     tree: ObjectId,
     pages: Vec<ObjectId>,
 }
@@ -19,11 +20,15 @@ impl Maker {
         let mut doc = Document::with_version("1.7");
         let tree = doc.new_object_id();
         let font = doc.add_object(dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica"});
-        Maker { doc, font, tree, pages: Vec::new() }
+        Maker { doc, font, other: None, tree, pages: Vec::new() }
     }
 
     pub fn stream(&mut self, d: Dictionary, data: impl Into<Vec<u8>>) -> ObjectId {
         self.doc.add_object(Stream::new(d, data.into()))
+    }
+
+    pub fn add(&mut self, o: impl Into<Object>) -> ObjectId {
+        self.doc.add_object(o)
     }
 
     pub fn photo(&mut self) -> ObjectId {
@@ -38,7 +43,11 @@ impl Maker {
     pub fn page(&mut self, content: &str, lists: Dictionary) -> ObjectId {
         let c = self.stream(Dictionary::new(), format!("{FILLERS} {content}"));
         let mut res = lists;
-        res.set("Font", dictionary! {"F1" => self.font});
+        let mut fonts = dictionary! {"F1" => self.font};
+        if let Some(f) = self.other {
+            fonts.set("T3", f);
+        }
+        res.set("Font", fonts);
         let id = self.doc.add_object(dictionary! {
             "Type" => "Page", "Parent" => self.tree, "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()], "Contents" => c, "Resources" => res,
         });
