@@ -496,49 +496,71 @@ fn own_stream(doc: &mut Document, d: &mut Dictionary, k: &[u8], made: &mut Vec<O
     }
 }
 
-fn own_description(doc: &mut Document, d: &mut Dictionary, made: &mut Vec<ObjectId>) {
+fn own_description(doc: &mut Document, d: &mut Dictionary, made: &mut Vec<ObjectId>, left: &mut usize) -> Result<(), String> {
     if let Some(mut x) = d.get(b"FontDescriptor").ok().and_then(|o| dict_of(doc, o)).cloned() {
         for k in [b"FontFile".as_slice(), b"FontFile2", b"FontFile3", b"CIDSet"] {
             own_stream(doc, &mut x, k, made);
         }
+        own_values(doc, &mut x, &[], left)?;
         let id = doc.add_object(Object::Dictionary(x));
         made.push(id);
         d.set("FontDescriptor", Object::Reference(id));
     }
+    Ok(())
 }
 
-/// A value that stands in an object of its own is written into the dictionary itself (streams stay where they are).
-fn own_value(doc: &Document, d: &mut Dictionary, k: &[u8]) {
-    if let Some(o) = reference(d, k).and_then(|r| doc.get_object(r).ok()).filter(|o| !matches!(o, Object::Stream(_))) {
-        d.set(k.to_vec(), o.clone());
+const PARTS_DEEP: usize = 8;
+const PARTS_MOST: usize = 400_000;
+
+/// Values that stand in objects of their own are written into the dictionary itself (streams stay where they are).
+fn own_values(doc: &Document, d: &mut Dictionary, apart: &[&[u8]], left: &mut usize) -> Result<(), String> {
+    d.iter_mut().filter(|(k, _)| !apart.contains(&k.as_slice())).try_for_each(|(_, v)| own_value(doc, v, 0, left))
+}
+
+fn own_value(doc: &Document, o: &mut Object, depth: usize, left: &mut usize) -> Result<(), String> {
+    if depth > PARTS_DEEP || *left == 0 {
+        return Err("a font with too many parts, or parts that lead in a circle".into());
+    }
+    *left -= 1;
+    if let Object::Reference(r) = o {
+        match doc.get_object(*r) {
+            Ok(Object::Stream(_)) => return Ok(()),
+            Ok(v) => *o = v.clone(),
+            Err(_) => *o = Object::Null,
+        }
+        return own_value(doc, o, depth + 1, left);
+    }
+    match o {
+        Object::Array(a) => a.iter_mut().try_for_each(|v| own_value(doc, v, depth + 1, left)),
+        Object::Dictionary(d) => d.iter_mut().try_for_each(|(_, v)| own_value(doc, v, depth + 1, left)),
+        _ => Ok(()),
     }
 }
 
 /// Gives a font copies of its own of everything it is made of, so that it can be changed without another one. The
-/// answer is the list of the new objects.
-fn own_parts(doc: &mut Document, f: ObjectId) -> Vec<ObjectId> {
-    let mut made = Vec::new();
-    let Ok(mut fd) = doc.get_dictionary(f).cloned() else { return made };
-    own_stream(doc, &mut fd, b"ToUnicode", &mut made);
-    for k in [b"Encoding".as_slice(), b"Widths", b"DescendantFonts", b"CharProcs"] {
-        own_value(doc, &mut fd, k);
+/// new objects are written into the list `made`.
+fn own_parts(doc: &mut Document, f: ObjectId, made: &mut Vec<ObjectId>) -> Result<(), String> {
+    let mut fd = doc.get_dictionary(f).map_err(|_| "a font that cannot be read".to_string())?.clone();
+    let mut left = PARTS_MOST;
+    own_stream(doc, &mut fd, b"ToUnicode", made);
+    if let Some(Object::Array(a)) = fd.get(b"DescendantFonts").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o.clone()) {
+        fd.set("DescendantFonts", Object::Array(a));
     }
+    own_values(doc, &mut fd, &[b"DescendantFonts", b"FontDescriptor"], &mut left)?;
     if let Some(mut d) = fd.get(b"DescendantFonts").ok().and_then(|o| o.as_array().ok()).and_then(|a| a.first()).and_then(|o| dict_of(doc, o)).cloned() {
-        own_description(doc, &mut d, &mut made);
-        own_stream(doc, &mut d, b"CIDToGIDMap", &mut made);
-        for k in [b"W".as_slice(), b"CIDSystemInfo"] {
-            own_value(doc, &mut d, k);
-        }
+        own_description(doc, &mut d, made, &mut left)?;
+        own_stream(doc, &mut d, b"CIDToGIDMap", made);
+        own_values(doc, &mut d, &[b"FontDescriptor"], &mut left)?;
         let id = doc.add_object(Object::Dictionary(d));
         made.push(id);
         fd.set("DescendantFonts", Object::Array(vec![Object::Reference(id)]));
     } else {
-        own_description(doc, &mut fd, &mut made);
+        own_description(doc, &mut fd, made, &mut left)?;
     }
     if let Ok(o) = doc.get_object_mut(f) {
         *o = Object::Dictionary(fd);
     }
-    made
+    Ok(())
 }
 
 /// Cuts every font of the document down to what is still shown and gives its letters new codes. All fonts, not only
@@ -568,8 +590,8 @@ pub fn cut_all(doc: &mut Document, touched: &BTreeSet<ObjectId>) -> BTreeMap<usi
     let mut new: BTreeMap<ObjectId, Recode> = BTreeMap::new();
     for (n, f) in u.first.iter().enumerate() {
         let before = doc.get_object(*f).ok().cloned();
-        let made = own_parts(doc, *f);
-        let done = if loose.contains(f) { Err("a font of a page that could not be read".to_string()) } else { cut(doc, *f, &u) };
+        let mut made = Vec::new();
+        let done = if loose.contains(f) { Err("a font of a page that could not be read".to_string()) } else { own_parts(doc, *f, &mut made).and_then(|_| cut(doc, *f, &u)) };
         match done {
             Ok(r) => {
                 fixed_tag(doc, *f, n);

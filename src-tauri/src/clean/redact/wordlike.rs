@@ -7,7 +7,7 @@ use super::*;
 use lopdf::dictionary;
 
 /// The synthetic font with a table of codes: every letter is the glyph of its own number.
-fn program() -> Vec<u8> {
+pub(super) fn program() -> Vec<u8> {
     let d = fontcut::synthetic(128);
     let n = u16::from_be_bytes([d[4], d[5]]) as usize;
     let mut tabs: Vec<([u8; 4], Vec<u8>)> = (0..n)

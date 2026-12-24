@@ -721,7 +721,8 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<Option<Recode>,
                 fm.set("Widths", Object::Array(new));
             }
             if let Some(Object::Dictionary(e)) = fd.get(b"Encoding").ok().cloned() {
-                if let Ok(Object::Array(dif)) = e.get(b"Differences") {
+                if let Ok(dif) = e.get(b"Differences") {
+                    let Object::Array(dif) = dif else { return Err("a list of letter names that cannot be read".into()) };
                     let mut out: Vec<Object> = Vec::new();
                     let mut code = 0u32;
                     for o in dif {

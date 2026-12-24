@@ -20,6 +20,8 @@ mod fontall;
 mod fontcut;
 mod layout;
 mod lists;
+#[cfg(test)]
+mod parts;
 mod pixels;
 #[cfg(test)]
 mod proof;
@@ -192,6 +194,28 @@ fn finish_file(doc: &mut Document) -> Vec<String> {
         .set("ID", Object::Array(vec![Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal), Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal)]));
     gone.push("the document information (title, author, dates)".to_string());
     gone
+}
+
+fn plain_values(doc: &mut Document) {
+    let single = |o: &Object| matches!(o, Object::Null | Object::Boolean(_) | Object::Integer(_) | Object::Real(_) | Object::Name(_));
+    let known: std::collections::HashMap<ObjectId, Object> = doc.objects.iter().filter(|(_, o)| single(o)).map(|(id, o)| (*id, o.clone())).collect();
+    if known.is_empty() {
+        return;
+    }
+    let mut todo: Vec<&mut Object> = doc.objects.values_mut().collect();
+    while let Some(o) = todo.pop() {
+        match o {
+            Object::Reference(r) => {
+                if let Some(v) = known.get(r) {
+                    *o = v.clone();
+                }
+            }
+            Object::Array(a) => todo.extend(a.iter_mut()),
+            Object::Dictionary(d) => todo.extend(d.iter_mut().map(|(_, v)| v)),
+            Object::Stream(s) => todo.extend(s.dict.iter_mut().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
 }
 
 fn own_dict(o: &mut Object) -> Option<&mut Dictionary> {
@@ -851,6 +875,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
     if super::pdf::unloaded_objects(d, &base) > 0 {
         bail!("this PDF has parts that Clean cannot read (its index of objects is incomplete)");
     }
+    plain_values(&mut base);
     unshare_pages(&mut base)?;
     let pages = base.get_pages();
     // the line of every box, across the page as shown: what is covered with "Cover whole lines", and what is covered of a
