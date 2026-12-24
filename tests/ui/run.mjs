@@ -3,7 +3,7 @@
 // which backend commands it sent.
 // Usage: npm run test:ui   (CHROME=/path/to/chrome to pick the browser)
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -150,9 +150,14 @@ try {
 } finally {
   console.log(`\n${passed} passed, ${failed} failed (${((Date.now() - started) / 1000).toFixed(1)} s)`);
   ws.close();
-  chrome.kill();
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F']);
+  else chrome.kill();
   await server.close();
   await sleep(200);
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (e) {
+    console.warn(`the browser profile stays behind: ${e.message}`);
+  }
 }
 process.exit(failed ? 1 : 0);

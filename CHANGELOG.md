@@ -20,7 +20,7 @@
 - The wheel no longer sticks. Rotae now learns what you drag from the drag itself (the wheel's window is a drop target), instead of asking Explorer afterwards, and the wheel closes by itself, whatever happens: when you let go, press Escape, leave it for a while, when no file is being dragged, after 45 seconds at most, or when the system says the button is up even though the mouse hook did not hear it. Number keys 1-8 are given back to the other programs the moment the wheel closes. The mouse hook is checked every second and installed again if Windows silently dropped it.
 - A drop on the wheel never moves, copies or deletes the dragged files by itself.
 - "Only Explorer" in the tray now really decides: switch it off and a Shift + drag of files from any program opens the wheel.
-- Translate and Summarize are removed: they sent your text to a cloud service, which does not fit "everything runs on your PC". The saved Claude API key is deleted from the settings file (and from the desktop keyring on Linux) the first time this version starts; folder watches that ran them are dropped. Local translation is planned.
+- Translate and Summarize are removed: they sent your text to a cloud service, which does not fit "everything runs on your PC". The saved API key is deleted from the settings file (and from the desktop keyring on Linux) the first time this version starts; folder watches that ran them are dropped. Local translation is planned.
 - Unpacking an archive is stopped, and what it wrote removed, when it would grow past 200 times its own size (between 1 and 64 GB) or hold more than 200,000 files.
 - FFmpeg comes from a fixed release (9.1) with its SHA-256 written in the program, like the other add-ons, instead of "the latest build" with a checksum from the same place.
 - Ctrl+Space (Quick look) is taken only when the file list itself has the keyboard in Explorer or on the desktop; in the rename box, the address bar, the search box or any dialog the key goes through to the program.
@@ -38,7 +38,7 @@
 - Fixed in Clean for PDF: a file with thousands of page groups inside each other stopped the app; it is refused with a sentence.
 - Fixed in Clean for PDF: "Text under drawn shapes" was shown for every page that fills a shape after any text, so also for every covered copy. It is shown now when a shape lies over text; where that cannot be worked out, the review says so.
 - Fixed: converting a picture without transparency to an icon (.ico) wrote an icon that its own decoder and some viewers refused.
-- Checks: PDF Compress is tested on a real file with the qpdf add-on, the upgrade from 1.4.1 (settings with the old key, add-ons) is tested on disk, and every action the wheel offers the wheel offers is run on a made-up sample of each of 20 file types (291 runs) and must produce a file that opens again, or refuse with a reason.
+- Checks: PDF Compress is tested on a real file with the qpdf add-on, the upgrade from 1.4.1 (settings with the old key, add-ons) is tested on disk, and every action the wheel offers is run on a made-up sample of each of 20 file types (291 runs) and must produce a file that opens again, or refuse with a reason.
 
 ## 1.4.1
 
