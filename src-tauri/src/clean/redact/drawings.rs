@@ -108,7 +108,7 @@ impl Shapes {
                 self.points.push((x, y));
             }
             ("c" | "v" | "y", v) => {
-                self.free += 1;
+                self.free += (v.len() / 6).max(1);
                 self.points.extend(v.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])));
             }
             _ => {}

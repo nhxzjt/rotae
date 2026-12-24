@@ -96,8 +96,9 @@ impl Sight {
         if w * h <= FEW_DOTS as f64 || !near.is_empty() && !near.iter().any(|s| s.has_shape(w / h)) {
             return None;
         }
-        let g = i.get_raw_image().ok()?.to_luma8();
-        Some(Sight::of(g.width() as usize, g.height() as usize, g.as_raw())).filter(Sight::tells)
+        let colours = i.get_raw_image().ok()?.to_rgb8();
+        let grey: Vec<u8> = colours.as_raw().as_chunks::<3>().0.iter().map(|[r, g, b]| ((*r as u32 * 299 + *g as u32 * 587 + *b as u32 * 114 + 500) / 1000) as u8).collect();
+        Some(Sight::of(colours.width() as usize, colours.height() as usize, &grey)).filter(Sight::tells)
     }
 
     pub fn tells(&self) -> bool {
