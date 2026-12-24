@@ -25,9 +25,9 @@ pub struct Usage {
     pub homes: BTreeMap<ObjectId, usize>,
 }
 
-/// New codes for a font: every old code and the new one, which always has two bytes.
 pub struct Recode {
     pub two_in: bool,
+    pub two_out: bool,
     pub map: BTreeMap<u32, u32>,
 }
 
@@ -135,6 +135,13 @@ fn codes_inside(fd: &Dictionary) -> bool {
     }
 }
 
+pub(super) const USUAL_ORDERS: [&str; 3] = ["WinAnsiEncoding", "MacRomanEncoding", "StandardEncoding"];
+
+pub(super) fn letters_of(doc: &Document, order: &str) -> BTreeMap<u32, char> {
+    let all: Vec<u8> = (0..=255).collect();
+    decoded(doc, Object::Name(order.into()), &all).into_iter().enumerate().filter_map(|(c, u)| u.map(|u| (c as u32, u))).collect()
+}
+
 /// The letter that each code of a simple font stands for, as the encoding of the font says.
 pub(super) fn letters_by_encoding(doc: &Document, fd: &Dictionary) -> BTreeMap<u32, char> {
     let Ok(enc) = fd.get(b"Encoding") else { return BTreeMap::new() };
@@ -151,7 +158,7 @@ pub(super) fn letters_by_encoding(doc: &Document, fd: &Dictionary) -> BTreeMap<u
 }
 
 /// The letter that a glyph name stands for.
-fn letter_of_name(doc: &Document, name: &[u8]) -> Option<char> {
+pub(super) fn letter_of_name(doc: &Document, name: &[u8]) -> Option<char> {
     let text = std::str::from_utf8(name).ok()?;
     let hex = text.strip_prefix("uni").filter(|h| h.len() == 4).or_else(|| text.strip_prefix('u').filter(|h| (4..=6).contains(&h.len())));
     if let Some(c) = hex.and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32) {
@@ -193,7 +200,7 @@ fn glyphs_by_code(doc: &Document, data: &[u8], order: &[u32], letters: &BTreeMap
         .ok_or_else(|| "a letter that the font program does not hold".to_string())
 }
 
-fn like(u: char) -> char {
+pub(super) fn like(u: char) -> char {
     match u {
         '\u{A0}' => ' ',
         '\u{AD}' => '-',
@@ -370,7 +377,7 @@ pub fn cut_simple(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) -
     new.set("DescendantFonts", Object::Array(vec![Object::Reference(cid)]));
     new.set("ToUnicode", Object::Reference(tu));
     *doc.get_object_mut(f).map_err(|_| "a font that cannot be changed".to_string())? = Object::Dictionary(new);
-    Ok(Recode { two_in: false, map })
+    Ok(Recode { two_in: false, two_out: true, map })
 }
 
 /// Writes every string that is shown with one of the fonts with its new codes. A word spacing (`Tw`) belongs to the
@@ -455,8 +462,8 @@ fn new_codes(parts: Vec<Object>, r: &Recode, kern: f64) -> Result<Vec<Object>, S
         for c in b.chunks(if r.two_in { 2 } else { 1 }) {
             let old = c.iter().fold(0u32, |a, b| (a << 8) | *b as u32);
             let n = *r.map.get(&old).ok_or("a letter that no text shows")?;
-            t.extend_from_slice(&(n as u16).to_be_bytes());
-            if old == 32 && kern != 0.0 {
+            t.extend_from_slice(&(n as u16).to_be_bytes()[if r.two_out { 0 } else { 1 }..]);
+            if old == 32 && kern != 0.0 && (r.two_out || n != 32) {
                 new.push(Object::String(std::mem::take(&mut t), lopdf::StringFormat::Literal));
                 new.push(Object::Real(kern));
             }

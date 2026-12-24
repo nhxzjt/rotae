@@ -8,7 +8,7 @@
 //! pages uses cannot be cut: when it holds something of the covered text, every page that shows it becomes a picture.
 
 use super::content::num;
-use super::fontall::{cut_simple, name_of, Recode, Usage};
+use super::fontall::{cut_simple, letter_of_name, letters_of, like, name_of, named_codes, Recode, Usage, USUAL_ORDERS};
 use super::lists::dict_of;
 use crate::clean::limits::{LAST_CODE, TABLE_ENTRIES};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
@@ -696,7 +696,75 @@ fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) ->
     if let Some(r) = desc_id {
         set_box(doc, r, bbox);
     }
-    Ok(embedded.then_some(Recode { two_in: true, map: new_of }))
+    Ok(embedded.then_some(Recode { two_in: true, two_out: true, map: new_of }))
+}
+
+struct NewOrder {
+    map: BTreeMap<u32, u32>,
+    names: BTreeMap<u32, Vec<u8>>,
+}
+
+fn is_counted(name: &[u8]) -> bool {
+    let end = name.iter().rev().take_while(|b| b.is_ascii_digit()).count();
+    end > 0 && name[..name.len() - end].iter().all(|b| b.is_ascii_alphabetic() || b"._-".contains(b))
+}
+
+fn own_order(doc: &Document, fd: &Dictionary, order: &[u32]) -> Result<Option<NewOrder>, String> {
+    let names = named_codes(doc, fd);
+    let named: Vec<(u32, &Vec<u8>)> = order.iter().filter_map(|c| Some((*c, names.get(c)?))).collect();
+    let usual: Vec<BTreeMap<u32, char>> = USUAL_ORDERS.iter().map(|n| letters_of(doc, n)).collect();
+    let usual_at = |c: u32, name: &[u8]| {
+        let letter = letter_of_name(doc, name).map(like);
+        letter.is_some() && usual.iter().any(|u| u.get(&c).copied().map(like) == letter)
+    };
+    if named.iter().all(|(c, n)| usual_at(*c, n)) || super::planted("old_order") {
+        return Ok(None);
+    }
+    let dingbats = fd.get(b"BaseFont").is_ok_and(|n| String::from_utf8_lossy(name_of(n)).contains("Dingbats"));
+    if !dingbats && named.iter().any(|(_, n)| letter_of_name(doc, n).is_none() && is_counted(n)) {
+        return Err("a font whose letters have numbers for names".into());
+    }
+    let mut map: BTreeMap<u32, u32> = order.iter().filter(|c| !names.contains_key(c)).map(|c| (*c, *c)).collect();
+    let mut free = (33..=126).chain(161..=255).chain(1..=31).chain(127..=160).filter(|c| order.iter().all(|o| o != c || names.contains_key(o))).collect::<Vec<u32>>().into_iter();
+    let mut new = BTreeMap::new();
+    for (c, n) in named {
+        let to = free.next().ok_or("a font with more letters than codes")?;
+        new.insert(to, n.clone());
+        map.insert(c, to);
+    }
+    Ok(Some(NewOrder { map, names: new }))
+}
+
+fn in_new_order(doc: &mut Document, f: ObjectId, fd: &Dictionary, new: NewOrder) -> Result<Recode, String> {
+    let NewOrder { map, names } = new;
+    let mut fd = fd.clone();
+    if let Some(Object::Array(w)) = fd.get(b"Widths").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o.clone()) {
+        let first = fd.get(b"FirstChar").ok().and_then(num).unwrap_or(0.0) as u32;
+        let mut widths = vec![Object::Integer(0); 256];
+        for (old, to) in &map {
+            if let Some(v) = old.checked_sub(first).and_then(|k| w.get(k as usize)) {
+                widths[*to as usize & 255] = v.clone();
+            }
+        }
+        fd.set("FirstChar", 0);
+        fd.set("LastChar", 255);
+        fd.set("Widths", widths);
+    }
+    if let Some(mut e) = fd.get(b"Encoding").ok().and_then(|o| dict_of(doc, o)).cloned() {
+        e.set("Differences", names.into_iter().flat_map(|(c, n)| [Object::Integer(c as i64), Object::Name(n)]).collect::<Vec<_>>());
+        fd.set("Encoding", e);
+    }
+    if let Some(t) = reference(&fd, b"ToUnicode") {
+        let text = String::from_utf8(plain(doc, t)?).map_err(|_| "a table to Unicode that cannot be read".to_string())?;
+        let said = parse_to_unicode(&text)?.0;
+        let said: BTreeMap<u32, String> = map.iter().filter_map(|(old, to)| Some((*to, said.get(old)?.clone()))).collect();
+        put_stream(doc, t, write_to_unicode(&said, 2).into_bytes(), None)?;
+    }
+    if let Some(d) = reference(&fd, b"FontDescriptor").and_then(|d| doc.get_dictionary_mut(d).ok()) {
+        d.remove(b"CharSet");
+    }
+    *doc.get_object_mut(f).map_err(|_| "a font that cannot be changed".to_string())? = Object::Dictionary(fd);
+    Ok(Recode { two_in: false, two_out: false, map })
 }
 
 /// Cuts one font that a covered letter used. Err says why this kind of font cannot be cut.
@@ -715,6 +783,9 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<Option<Recode>,
             let desc = fd.get(b"FontDescriptor").ok().and_then(|o| dict_of(doc, o)).cloned();
             if desc.as_ref().is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile2") || d.has(b"FontFile3")) {
                 return cut_simple(doc, f, &fd, u).map(Some);
+            }
+            if let Some(new) = own_order(doc, &fd, u.order.get(&f).map_or(&[], Vec::as_slice))? {
+                return in_new_order(doc, f, &fd, new).map(Some);
             }
             if let Some(Object::Array(w)) = fd.get(b"Widths").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o) {
                 // the list starts and ends at the first and the last letter that the document needed: it is written whole

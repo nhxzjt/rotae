@@ -1,6 +1,6 @@
 use super::beside::{try_way, Copy, Maker, NAME};
-use super::shared::{form_of, four, look_of, over_word, say, xobject, Look, OTHER};
-use super::tests::pdfium_text;
+use super::shared::{all_right, form_of, four, look_of, over_word, say, xobject, Look, OTHER};
+use super::tests::{hw, pdfium_text};
 use super::*;
 use crate::clean::CoverPage;
 use lopdf::dictionary;
@@ -100,5 +100,81 @@ fn a_stamp_that_draws_without_end_is_refused_with_a_sentence() {
         m.doc.get_dictionary_mut(pages[on]).unwrap().set("Annots", vec![stamp.into()]);
         let said = covered("endless-stamp", &m.save(Dictionary::new()), over_word(NAME)).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(said.contains("too many drawing instructions"), "{on}: {said}");
+    }
+}
+
+struct Own {
+    order: Vec<char>,
+    font: ObjectId,
+}
+
+impl Own {
+    fn new(m: &mut Maker, letters: &str, named: impl Fn(usize, char) -> String, told: bool) -> Own {
+        let mut order: Vec<char> = Vec::new();
+        letters.chars().for_each(|c| {
+            if !order.contains(&c) {
+                order.push(c)
+            }
+        });
+        let names = order.iter().enumerate().map(|(k, c)| Object::Name(named(k, *c).into_bytes()));
+        let names: Vec<Object> = std::iter::once(Object::Integer(1)).chain(names).collect();
+        let mut font = dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => dictionary! {"Type" => "Encoding", "Differences" => names}};
+        if told {
+            let table: std::collections::BTreeMap<u32, String> = order.iter().enumerate().map(|(k, c)| (k as u32 + 1, format!("<{:04X}>", *c as u32))).collect();
+            font.set("ToUnicode", m.stream(Dictionary::new(), fontcut::write_to_unicode(&table, 2)));
+            font.set("FirstChar", 1);
+            font.set("LastChar", order.len() as i64);
+            font.set("Widths", order.iter().map(|c| Object::Real((hw(&c.to_string(), 1000.0) + 20.0) as _)).collect::<Vec<_>>());
+            font.set("BaseFont", "OfficeSans");
+            font.set("FontDescriptor", m.add(dictionary! {"Type" => "FontDescriptor", "FontName" => "OfficeSans", "Flags" => 32, "ItalicAngle" => 0, "Ascent" => 718, "Descent" => -207, "CapHeight" => 718, "StemV" => 88, "FontBBox" => four([-166, -225, 1000, 931])}));
+        }
+        let font = m.add(font);
+        Own { order, font }
+    }
+
+    fn codes(&self, text: &str) -> String {
+        text.chars().map(|c| format!("{:02X}", self.order.iter().position(|o| *o == c).unwrap() + 1)).collect()
+    }
+}
+
+#[test]
+fn a_font_outside_the_file_does_not_count_the_covered_letters() {
+    const LINE: &str = "Karl met Mira on a hill";
+    let made = |w: &str, named: fn(usize, char) -> String, told: bool| {
+        let mut m = Maker::new();
+        let own = Own::new(&mut m, &format!("{w}{LINE}"), named, told);
+        with_font(&mut m, &format!("BT /G 12 Tf 100 400 Td <{}> Tj ET", own.codes(w)), own.font);
+        with_font(&mut m, &format!("BT /G 12 Tf 5 Tw 72 140 Td <{}> Tj ET", own.codes(LINE)), own.font);
+        (m.save(Dictionary::new()), over_word("WWWWWWWWWWWWWWW"))
+    };
+    all_right(&[
+        ("outside-plain", Look::Text, &|w| made(w, plain_name_of, false)),
+        ("outside-told", Look::Text, &|w| made(w, plain_name_of, true)),
+        ("outside-counted", Look::Picture, &|w| made(w, |k, _| format!("g{k}"), true)),
+    ]);
+}
+
+#[test]
+fn a_font_outside_the_file_in_new_order_reads_and_looks_as_before() {
+    let before: String = ('A'..='Z').chain('0'..='4').collect();
+    let text = "wide words, wide spaces";
+    let mut m = Maker::new();
+    let own = Own::new(&mut m, &format!("{before} {text}"), plain_name_of, true);
+    assert_eq!(own.codes(" "), "20");
+    with_font(&mut m, &format!("BT /G 12 Tf 100 400 Td <{}> Tj ET", own.codes("SECRETS")), own.font);
+    with_font(&mut m, &format!("BT /G 12 Tf 9 Tw 72 140 Td <{}> Tj ET", own.codes(text)), own.font);
+    let src = m.save(Dictionary::new());
+    let c = covered("outside-spaces", &src, over_word("WWWWWWWW")).unwrap();
+    assert_eq!(look_of(&c, 2), Look::Text, "{:?}", c.kinds());
+    assert!(pdfium_text(&c.pdf).contains(text), "{}", pdfium_text(&c.pdf));
+    assert!(render_grey(&src, 1).unwrap().2 == render_grey(&c.pdf, 1).unwrap().2);
+}
+
+fn plain_name_of(_: usize, c: char) -> String {
+    match c {
+        ' ' => "space".into(),
+        ',' => "comma".into(),
+        '0'..='4' => ["zero", "one", "two", "three", "four"][c as usize - '0' as usize].into(),
+        c => c.into(),
     }
 }
