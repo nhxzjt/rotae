@@ -1,4 +1,5 @@
 export const CLEAN = {
+  Save: 'Lưu',
   'Looking for other places…': 'Đang tìm các chỗ khác…',
   'Looked for:': 'Đã tìm:',
   'Found at 1 other place without an area.': 'Còn 1 chỗ khác chưa che.',

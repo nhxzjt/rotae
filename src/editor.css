@@ -413,8 +413,18 @@ input[type='color']::-webkit-color-swatch {
   padding-left: 8px;
   border-left: 2px solid currentColor;
 }
-.elsewhere button:not(.link) {
+.elsewhere .key {
+  min-height: 34px;
+  padding: 0 14px;
   margin-top: 8px;
+}
+.elsewhere .hint,
+.places .where {
+  font-size: 14px;
+  color: var(--soft);
+}
+.places .where {
+  display: block;
 }
 .places {
   max-height: 16em;

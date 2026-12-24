@@ -461,7 +461,7 @@ function clean() {
     return h(
       'li',
       {},
-      h('span', {}, name, ' ', h('span', { class: 'value' }, `${countOf(g)} on page(s) ${pagesOf(g)}`)),
+      h('span', {}, name, ' ', h('span', { class: 'where' }, `${countOf(g)} on page(s) ${pagesOf(g)}`)),
       h('button', { type: 'button', class: 'link', 'aria-label': g.again ? 'Go to the same picture or drawing' : `Go to ${g.word}`, onclick: () => lookAt(g) }, 'Go to'),
       h('button', { type: 'button', class: 'link', 'aria-label': g.again ? 'Cover the same picture or drawing' : `Cover ${g.word}`, onclick: () => coverAll([g]) }, 'Cover'),
     );
@@ -472,7 +472,7 @@ function clean() {
       ...(found.words.length ? [h('p', {}, 'Looked for:', ' ', h('span', { translate: 'no' }, words.shown), ' ', h('span', {}, words.more))] : []),
       h('p', { role: 'status' }, summaryOf(found)),
       ...(found.groups.length ? [h('ul', { class: 'overview places', 'aria-label': 'Other places, word by word' }, ...found.groups.map(groupRow))] : []),
-      ...(found.groups.length ? [h('button', { type: 'button', onclick: () => coverAll(found.groups) }, 'Cover all of them')] : []),
+      ...(found.groups.length ? [h('button', { type: 'button', class: 'key', onclick: () => coverAll(found.groups) }, 'Cover all of them')] : []),
       ...warningsOf(found).map((w) => h('p', { class: 'warn' }, w)),
       h('p', { class: 'hint' }, SAME_PICTURE),
     );
@@ -547,11 +547,11 @@ function clean() {
     notesRow,
     ...(isPdf
       ? [
-          group('Areas to cover', pageSel, count, h('p', {}, 'Drag on the page over what to cover, or press the button. A page with an area becomes a picture in the copy, and so does a page that shares something under an area with it: their words cannot be searched any more. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, more),
+          group('Areas to cover', pageSel, count, h('p', {}, 'Drag on the page over what to cover, or press the button. A page with an area becomes a picture in the copy, and so does a page that shares something under an area with it: their words cannot be searched any more. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', class: 'key', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, more),
           group('Length', h('label', { class: 'row' }, whole, ' Cover whole lines'), h('p', {}, 'A black bar is as wide as what it covers, so the space it takes shows. Choose this when somebody could guess from a short list of names: the bar then goes from edge to edge of the page.')),
           group('Whole file', h('label', { class: 'row' }, every, ' Turn every page into a picture'), h('p', {}, 'The safest choice: nothing of the old file is left in the copy but what can be seen. No page can be searched or copied from any more.')),
         ]
-      : frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
+      : frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', class: 'key', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
   );
   return () => {
     if (isPdf) search([]).catch(() => {});
