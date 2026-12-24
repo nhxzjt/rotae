@@ -35,7 +35,8 @@ Everything else is one search away under **More**.
 ## New in 1.5.0: black bars that hold
 
 A black bar drawn over a PDF usually leaves the words underneath in the file. Drop the PDF on
-**Clean** instead, draw over what nobody should read, and save.
+**Clean** instead, draw over what nobody should read, and save. This is in the Windows and Linux app;
+the Mac app does not have it yet.
 
 <img src="docs/media/screens/clean.jpg" width="760" alt="The Clean window: a letter with a name and a salary covered, and a list of the six other places where they still stand" />
 

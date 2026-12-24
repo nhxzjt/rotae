@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         let s = Store.shared
         s.applyTheme()
+        Keychain.forgetRetired()
         status = StatusBar()
         status.onDrop = { [weak self] p in self?.drag.wheel.open(paths: p, at: NSEvent.mouseLocation, click: true) }
         drag.start()

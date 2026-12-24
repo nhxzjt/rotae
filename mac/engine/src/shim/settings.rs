@@ -5,7 +5,6 @@ use std::sync::OnceLock;
 pub struct Settings {
     pub vt_key: String,
     pub yara_rules: String,
-    pub anthropic_key: String,
     pub r2_key: String,
     pub r2_secret: String,
     pub r2_account: String,
@@ -24,7 +23,6 @@ pub fn init(secrets: HashMap<String, String>, plain: HashMap<String, String>) {
     let p = |k: &str| plain.get(k).cloned().unwrap_or_default();
     let _ = CURRENT.set(Settings {
         vt_key: s("vt_key"),
-        anthropic_key: s("anthropic_key"),
         r2_key: s("r2_key"),
         r2_secret: s("r2_secret"),
         yara_rules: p("yara_rules"),

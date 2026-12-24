@@ -137,7 +137,9 @@ enum Keychain {
         var add = q; add[kSecValueData as String] = Data(v.utf8)
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
-    static let secretNames = ["vt_key", "anthropic_key", "r2_key", "r2_secret"]
+    static let secretNames = ["vt_key", "r2_key", "r2_secret"]
+    static let retiredNames = ["anthropic_key"]
+    static func forgetRetired() { for k in retiredNames { set(k, "") } }
     static var all: [String: String] { Dictionary(uniqueKeysWithValues: secretNames.map { ($0, get($0)) }) }
 }
 

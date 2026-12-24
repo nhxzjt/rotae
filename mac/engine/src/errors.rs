@@ -52,7 +52,6 @@ const RULES: &[(&str, &str)] = &[
     ("not installed", "need_addon"),
     ("Add-ons", "need_addon"),
     ("LibreOffice", "need_libreoffice"),
-    ("Claude API key", "need_claude_key"),
     ("R2", "need_r2"),
     ("private local network", "not_private_network"),
     ("animated", "animated_unsupported"),

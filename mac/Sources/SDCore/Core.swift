@@ -79,7 +79,7 @@ public func isGroup(_ a: Action) -> Bool {
 
 /// Whether this reaches beyond the Mac: what "offline" turns off.
 public func usesNetwork(_ a: Action) -> Bool {
-    if ["virus_total", "ask_claude"].contains(a["op"]?.string ?? "") { return true }
+    if a["op"]?.string == "virus_total" { return true }
     if case .a(let steps)? = a["steps"] { return steps.contains { if case .o(let s) = $0 { return usesNetwork(s) }; return false } }
     return false
 }
@@ -89,7 +89,7 @@ public enum ResourceClass: Hashable { case cpu, media, network, exclusive(String
 public func resourceClass(_ a: Action, paths: [String]) -> ResourceClass {
     let op = a["op"]?.string ?? ""
     if op == "custom" || op == "chain" { return .exclusive(((paths.first ?? "/") as NSString).deletingLastPathComponent) }
-    if ["virus_total", "ask_claude"].contains(op) { return .network }
+    if op == "virus_total" { return .network }
     return paths.contains { [.video, .audio].contains(kindOf($0)) } ? .media : .cpu
 }
 

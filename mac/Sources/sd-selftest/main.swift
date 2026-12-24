@@ -61,7 +61,7 @@ for name in ["a.png", "a.pdf", "a.txt", "a.md", "a.docx", "a.csv", "a.json", "a.
     check(Set(ids).count == ids.count, "\(name) duplicate ids")
 }
 let smart = menuFor(["/tmp/a.txt"], prefs: WheelPrefs(), recipes: [], commands: [], apps: [], tools: ["ondevice"], now: 0)
-check(leaves(smart.all).contains { $0.action?["verb"]?.string == "think" } && leaves(smart.all).contains { $0.action?["op"]?.string == "ask_claude" }, "on-device and online both offered")
+check(leaves(smart.all).contains { $0.action?["verb"]?.string == "think" } && !leaves(smart.all).contains { usesNetwork($0) && $0.share == nil && $0.action?["op"]?.string != "virus_total" }, "questions are answered on the Mac only")
 // offline: nothing that reaches the network is on the wheel at all
 let off = menuFor(["/tmp/a.txt"], prefs: WheelPrefs(), recipes: [], commands: [], apps: [], tools: ["ondevice"], now: 0, offline: true)
 check(!leaves(off.items).contains { usesNetwork($0) }, "offline hides network actions")

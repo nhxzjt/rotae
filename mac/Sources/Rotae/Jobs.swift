@@ -61,7 +61,7 @@ func fileStamp(_ p: String) -> (Int64, Double)? {
 
 /// Keys only go to the work that uses them.
 func needsSecrets(_ a: Action) -> Bool {
-    if ["virus_total", "ask_claude"].contains(a["op"]?.string ?? "") { return true }
+    if a["op"]?.string == "virus_total" { return true }
     if case .a(let s)? = a["steps"] { return s.contains { if case .o(let x) = $0 { return needsSecrets(x) }; return false } }
     return false
 }
@@ -314,7 +314,6 @@ func explain(_ code: String) -> (why: String, how: String, addon: Bool) {
     case "wrong_password": return ("The password doesn’t match this file.", "Try again and check Caps Lock and the keyboard language.", false)
     case "password_problem": return ("There’s a problem with the password.", "Use at least 8 characters; a longer phrase is safer.", false)
     case "timed_out": return ("The helper program got stuck on this file, so Rotae stopped it. Nothing was changed.", "The file may be damaged or very large.", false)
-    case "need_claude_key": return ("Translate and Summarize use your own Claude API key, which isn’t set.", "Paste your key in Settings.", false)
     case "need_r2": return ("Upload link needs your Cloudflare R2 bucket details.", "Fill them in under Settings.", false)
     case "not_private_network": return ("This Mac isn’t on a private Wi-Fi or home network right now, so the phone link wasn’t opened.", "Join the same Wi-Fi as the phone, or turn off the VPN.", false)
     case "animated_unsupported": return ("This picture is animated; the action would keep only its first frame.", "Convert it to MP4 or WebM video first if you want to keep the animation.", false)
@@ -340,7 +339,7 @@ func explain(_ code: String) -> (why: String, how: String, addon: Bool) {
     case "bad_document": return ("This document couldn’t be read.", "It may be damaged or password-protected.", false)
     case "nothing_private": return ("Nothing private was found here.", "No e-mail address, phone, ID or account number was recognised, so nothing was changed. Use Redact to cover something by hand.", false)
     case "need_model": return ("The model built into macOS isn’t ready on this Mac.", "Turn on Apple Intelligence in System Settings, then try again. Nothing is sent anywhere either way.", false)
-    case "model_language": return ("The model on this Mac doesn’t work in this language yet.", "Try Claude under Get › Claude, which needs your own key.", false)
+    case "model_language": return ("The model on this Mac doesn’t work in this language yet.", "Nothing was changed.", false)
     case "model_declined": return ("The model on this Mac declined this document.", "It refuses some subjects. Nothing was changed.", false)
     case "no_question": return ("There was no question.", "Type what you want to know about the document.", false)
     case "need_two_docs": return ("Redline needs exactly two documents.", "Select the old and the new version together, then drop them.", false)

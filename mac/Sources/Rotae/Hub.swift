@@ -481,7 +481,6 @@ struct SettingsView: View {
             }
             Section(T("Online services")) {
                 SecretField(label: "VirusTotal API key", key: "vt_key")
-                SecretField(label: "Claude API key", key: "anthropic_key")
                 TextField(T("R2 account ID"), text: b(\.r2Account)); TextField(T("R2 bucket"), text: b(\.r2Bucket))
                 SecretField(label: "R2 access key ID", key: "r2_key"); SecretField(label: "R2 secret", key: "r2_secret")
                 TextField(T("Public URL"), text: b(\.r2Public))

@@ -230,14 +230,8 @@ func textMenu(_ e: String, _ paths: [String], _ apps: [AppEntry], smart: Bool = 
     if let o = openIn(apps, ["text"]) { items.append(o) }
     items.append(MenuItem("Copy", "doc.on.doc", sub: [MenuItem("Text", title: "Copying text", action: act("copy_text")), MenuItem("Path", title: "Copying path", action: act("copy_path"))]))
     items += [zipItem, hashItem]
-    let lang = Locale.current.language.languageCode?.identifier == "vi" ? "Vietnamese" : "English"
-    let claude = [
-        kw(MenuItem("Translate", "character.bubble", sub: [MenuItem("Tiếng Việt", title: "Translating", action: act("ask_claude", ["task": .s("translate"), "lang": .s("Vietnamese")])), MenuItem("English", title: "Translating", action: act("ask_claude", ["task": .s("translate"), "lang": .s("English")])), asks(MenuItem("Other…", title: "Translating", action: act("ask_claude", ["task": .s("translate")])), [AskField(key: "lang", label: "Into which language?")])]), "claude ai language vietnamese english"),
-        kw(MenuItem("Summarize", "text.alignleft", title: "Summarizing", action: act("ask_claude", ["task": .s("summarize"), "lang": .s(lang)])), "claude ai summary tl;dr"),
-    ]
-    // with a model on the Mac, that is the plain choice; the online one keeps its own name
     let prose = !["json", "csv", "tsv", "yaml", "yml", "toml", "xml", "log"].contains(e)
-    let ai: [MenuItem] = smart && prose ? onDevice() + [kw(MenuItem("Claude", "cloud", sub: claude, id: "claude"), "online api anthropic translate summarize")] : claude
+    let ai: [MenuItem] = smart && prose ? onDevice() : []
     let tidy = kw(MenuItem("Tidy text", "text.badge.checkmark", sub: [native("Sort lines", "Sorting lines", "text", "sort"), native("Remove duplicates", "Removing duplicate lines", "text", "dedupe"), native("UPPERCASE", "Changing case", "text", "upper"), native("lowercase", "Changing case", "text", "lower"), native("Trim spaces", "Trimming", "text", "trim"), native("Word count", "Counting", "text", "count"), native("Unix line ends (LF)", "Changing line endings", "text", "lf"), native("Windows line ends (CRLF)", "Changing line endings", "text", "crlf")], id: "tidy"), "lines sort unique case count crlf lf line endings newline")
     let word = ["md", "markdown"].contains(e) ? [tool("Word", "doc.richtext", "Converting to DOCX", "paper", "docx", id: "word", keywords: "docx word document")] : []
     let dev: [MenuItem] = (["log", "txt", "out"].contains(e) ? [logDigest] : []) + (paths.count == 1 && !["csv", "tsv", "md", "markdown", "txt", "log"].contains(e) ? [devFolder[1]] : [])
