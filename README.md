@@ -88,7 +88,7 @@ irm https://rotae.nhaajt.com/install.ps1 | iex
 ```
 
 Paste it into PowerShell (5.1 or 7). That one command installs the app with everything its actions use (FFmpeg, speech to text, background removal and the
-other add-ons, about 730 MB the first time, each checked before it is used), puts an icon on the desktop and the command
+other add-ons, about 710 MB the first time, each checked before it is used), puts an icon on the desktop and the command
 `rotae` on your PATH. Run it again to update.
 
 No admin rights needed. The app on its own is in [Releases](https://github.com/nhxzjt/rotae/releases/latest), for machines
@@ -124,7 +124,7 @@ curl -fsSL https://rotae.nhaajt.com/install.sh | sh
 
 Picks the package that fits (`.deb` for Ubuntu, Debian and Kali, `.rpm` for Fedora, AppImage
 anywhere else), checks its SHA-256 against the one GitHub publishes, and installs it with every
-add-on (about 490 MB the first time). Run it again to update. Packages are
+add-on (about 505 MB the first time). Run it again to update. Packages are
 also on [Releases](https://github.com/nhxzjt/rotae/releases/latest). x86-64, X11 or Wayland.
 
 - **Drag a file to the glowing strip** at the right edge of the screen: it opens into the wheel.

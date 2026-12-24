@@ -7,7 +7,7 @@
 # (no admin), with an icon on the desktop and the command rotae in new terminals.
 # Then Rotae itself downloads what its actions use and isn't here yet: FFmpeg, qpdf, speech to text,
 # background removal, 4x enlargement and the program-analysis tools, each from its makers' release and
-# checked before it is used (about 730 MB, the first time). Run it again to update.
+# checked before it is used (about 710 MB, the first time). Run it again to update.
 
 & {
   $ErrorActionPreference = 'Stop'
@@ -52,7 +52,7 @@
     $folder = Split-Path $app
     if (($env:PATH -split ';') -notcontains $folder) { $env:PATH += ";$folder" }
 
-    Write-Host 'Rotae: getting everything its actions use (about 730 MB the first time)...'
+    Write-Host 'Rotae: getting everything its actions use (about 710 MB the first time)...'
     $extras = Start-Process -FilePath $app -ArgumentList '--install-addons' -NoNewWindow -Wait -PassThru
     Start-Process -FilePath $app
     Write-Host "Rotae $version is installed. It lives in the tray by the clock: drag a file and hold Shift." -ForegroundColor Green
