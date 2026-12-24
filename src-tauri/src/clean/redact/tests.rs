@@ -377,9 +377,9 @@ fn text_used_as_a_clip_and_wrong_operands_make_the_page_a_picture() {
     for (c, why) in [
         ("BT 7 Tr /F1 12 Tf 72 700 Td (Alpha SECRET Omega) Tj ET", "clip"),
         ("BT 4 Tr /F1 12 Tf 72 700 Td (Alpha SECRET Omega) Tj ET", "clip"),
-        ("BT /F1 12 Tf 72 Td (Alpha SECRET Omega) Tj ET", "wrong number"),
+        ("BT /F1 12 Tf 72 Td (Alpha SECRET Omega) Tj ET", "worked out"),
         ("BT /F1 12 Tf 1 2 Tc 72 700 Td (Alpha SECRET Omega) Tj ET", "wrong number"),
-        ("BT /F1 12 Tf 72 (x) Td (Alpha SECRET Omega) Tj ET", "wrong kind"),
+        ("BT /F1 12 Tf 72 (x) Td (Alpha SECRET Omega) Tj ET", "worked out"),
         ("BT /F1 12 Tf 72 700 Td (Alpha SECRET Omega) Tj 5 Tj ET", "wrong"),
     ] {
         let o = run_one(&page(c), vec![sb]);

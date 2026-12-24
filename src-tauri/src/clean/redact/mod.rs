@@ -14,6 +14,8 @@ mod clips;
 mod content;
 mod deep;
 #[cfg(test)]
+mod doubt;
+#[cfg(test)]
 mod drawn;
 #[cfg(test)]
 mod edges;
@@ -31,6 +33,7 @@ mod layout;
 mod lists;
 #[cfg(test)]
 mod names;
+mod near;
 mod over;
 #[cfg(test)]
 mod parts;
@@ -40,6 +43,7 @@ mod pixels;
 #[cfg(test)]
 mod proof;
 mod settle;
+mod shapes;
 #[cfg(test)]
 mod sources;
 mod std14;
@@ -209,6 +213,7 @@ fn finish_file(doc: &mut Document) -> Result<Vec<String>> {
         }
     }
     super::photos::change(doc, &pixels::plain_jpeg)?;
+    super::photos::without_notes(doc)?;
     let about: std::collections::BTreeSet<_> =
         doc.objects.iter().filter(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Metadata"))).map(|(id, _)| *id).collect();
     for o in doc.objects.values_mut() {
@@ -412,9 +417,12 @@ fn inherited<'a>(doc: &'a Document, page: ObjectId, key: &[u8]) -> Option<&'a Ob
 
 /// The visible rectangle of the page in user space: the crop box cut with the media box.
 fn visible_box(doc: &Document, page: ObjectId) -> Option<Rect> {
-    let rect = |k: &[u8]| inherited(doc, page, k).and_then(|o| numbers(doc, o)).filter(|v| v.len() == 4).map(|v| [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])]);
-    let m = rect(b"MediaBox").unwrap_or([0.0, 0.0, 612.0, 792.0]);
-    let c = rect(b"CropBox").unwrap_or(m);
+    let rect = |k: &[u8], or: Rect| match inherited(doc, page, k) {
+        None => Some(or),
+        Some(o) => numbers(doc, o).filter(|v| v.len() == 4).map(|v| [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])]),
+    };
+    let m = rect(b"MediaBox", [0.0, 0.0, 612.0, 792.0])?;
+    let c = rect(b"CropBox", m)?;
     let r = [m[0].max(c[0]), m[1].max(c[1]), m[2].min(c[2]), m[3].min(c[3])];
     (r[2] > r[0] && r[3] > r[1]).then_some(r)
 }
@@ -526,9 +534,9 @@ fn ways(d: &[u8], doc: &Document, pid: ObjectId, index: usize, rects: &[[f64; 4]
         Ok((_, Object::Stream(s))) => s.dict.get(b"WMode").ok().and_then(|o| doc.dereference(o).ok()).is_some_and(|(_, o)| o.as_i64().ok() == Some(1)),
         _ => false,
     });
-    let pdf = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(d, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
-    let page = pdf.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
-    let text = page.text().map_err(|e| anyhow!("{e}"))?;
+    let pdf = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(d, None).map_err(|_| anyhow!(UNREAD))?;
+    let page = pdf.pages().get(index as i32).map_err(|_| anyhow!(UNREAD))?;
+    let text = page.text().map_err(|_| anyhow!(UNREAD))?;
     let mut seen = vec![[false; 3]; rects.len()];
     for c in text.chars().iter() {
         if c.unicode_char().is_none_or(|c| c.is_whitespace() || c.is_control()) {
@@ -601,8 +609,8 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
             Err(_) => empty(),
         };
         // a place that is set by `cm` becomes part of the numbers of what is drawn there
-        if let Some(n) = (!planted("keep_moves")).then(|| flat::fold(doc, &ops, &res)).flatten() {
-            ops = n;
+        if !planted("keep_moves") {
+            ops = flat::fold(doc, &ops, &res).ok_or("instructions whose place on the page cannot be worked out")?;
         }
         let mut w = Walker::new(doc, boxes, true, page, whole_mode);
         w.feet = feet.clone();
@@ -687,8 +695,8 @@ fn to_picture(doc: &mut Document, pid: ObjectId, original: &[u8], index: usize, 
     use crate::engines::pdf as eng;
     use pdfium_render::prelude::*;
     let pdfium = eng::pdfium()?;
-    let src = pdfium.load_pdf_from_byte_slice(original, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
-    let page = src.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
+    let src = pdfium.load_pdf_from_byte_slice(original, None).map_err(|_| anyhow!(UNREAD))?;
+    let page = src.pages().get(index as i32).map_err(|_| anyhow!(UNREAD))?;
     let (pw, ph) = (page.width().value as f64, page.height().value as f64);
     let same_place = src.pages().len() as usize == doc.get_pages().len() && doc.get_pages().get(&(index as u32 + 1)) == Some(&pid);
     let same_size = visible_box(doc, pid).zip(rotation(doc, pid)).is_none_or(|(v, rot)| {
@@ -717,7 +725,7 @@ fn to_picture(doc: &mut Document, pid: ObjectId, original: &[u8], index: usize, 
     d.set("ColorSpace", "DeviceRGB");
     d.set("BitsPerComponent", 8);
     let mut img = Stream::new(d, rgb.into_raw());
-    img.compress().map_err(|e| anyhow!("{e}"))?;
+    img.compress().map_err(|_| anyhow!(UNREAD))?;
     let img_id = doc.add_object(Object::Stream(img));
     let body = format!("q {pw:.3} 0 0 {ph:.3} 0 0 cm /Pg Do Q").into_bytes();
     let mut c = Stream::new(empty(), body);
@@ -743,13 +751,13 @@ fn to_picture(doc: &mut Document, pid: ObjectId, original: &[u8], index: usize, 
 
 /// Text that PDFium still finds inside the box of a page of the copy (only whether there is any is used).
 fn text_left(copy: &[u8], index: usize, boxes: &[Rect], bands: &[Rect]) -> Result<bool> {
-    let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(copy, None).map_err(|e| anyhow!("can't open the copy: {e}"))?;
-    let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
+    let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(copy, None).map_err(|_| anyhow!(UNREAD))?;
+    let page = doc.pages().get(index as i32).map_err(|_| anyhow!(UNREAD))?;
     #[cfg(test)]
     if NO_VERIFY.with(|v| v.get()) {
         return Ok(false);
     }
-    let t = page.text().map_err(|e| anyhow!("{e}"))?;
+    let t = page.text().map_err(|_| anyhow!(UNREAD))?;
     // a letter that a box touches by less than a tenth of its width stays, so only what lies well inside is looked at;
     // what stands on a line that was laid out anew is counted in another way (the letters have moved)
     for c in t.chars().iter() {
@@ -776,7 +784,7 @@ fn text_left(copy: &[u8], index: usize, boxes: &[Rect], bands: &[Rect]) -> Resul
 /// with its annotations written into the pages), apart from those to pass over.
 fn changed_pages(d: &[u8], flat: &[u8], copy: &[u8], clock: Clock, pass: impl Fn(usize) -> bool) -> Result<Vec<(usize, &'static str)>> {
     let pdfium = crate::engines::pdf::pdfium()?;
-    let open = |b| pdfium.load_pdf_from_byte_slice(b, None).map_err(|e| anyhow!("{e}"));
+    let open = |b| pdfium.load_pdf_from_byte_slice(b, None).map_err(|_| anyhow!(UNREAD));
     let (a, f, b) = (open(d)?, open(flat)?, open(copy)?);
     let mut out = Vec::new();
     for (i, ((pa, pf), pb)) in a.pages().iter().zip(f.pages().iter()).zip(b.pages().iter()).enumerate() {
@@ -786,7 +794,7 @@ fn changed_pages(d: &[u8], flat: &[u8], copy: &[u8], clock: Clock, pass: impl Fn
         clock.check()?;
         // signs that a font has no letter for may be named in another way: letters and digits are compared
         let read = |p: &pdfium_render::prelude::PdfPage| -> Result<Vec<char>> {
-            Ok(p.text().map_err(|e| anyhow!("{e}"))?.chars().iter().filter_map(|c| c.unicode_char()).filter(|c| c.is_ascii_alphanumeric()).collect())
+            Ok(p.text().map_err(|_| anyhow!(UNREAD))?.chars().iter().filter_map(|c| c.unicode_char()).filter(|c| c.is_ascii_alphanumeric()).collect())
         };
         if !same_outside(&grey(&pa)?, &grey(&pb)?, &[]) {
             out.push((i, "the page did not look the same after its fonts were cut"));
@@ -799,8 +807,8 @@ fn changed_pages(d: &[u8], flat: &[u8], copy: &[u8], clock: Clock, pass: impl Fn
 
 /// The page drawn in grey at about 100 dots per inch.
 fn render_grey(bytes: &[u8], index: usize) -> Result<(u32, u32, Vec<u8>)> {
-    let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(bytes, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
-    let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
+    let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(bytes, None).map_err(|_| anyhow!(UNREAD))?;
+    let page = doc.pages().get(index as i32).map_err(|_| anyhow!(UNREAD))?;
     grey(&page)
 }
 
@@ -921,7 +929,7 @@ fn alike(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>)) -> bool {
 
 /// The original without some annotations of its pages.
 fn without_marks(d: &[u8], left: &std::collections::BTreeMap<u32, Vec<usize>>) -> Result<Vec<u8>> {
-    let mut doc = Document::load_mem(d).map_err(|e| anyhow!("this PDF could not be read: {e}"))?;
+    let mut doc = Document::load_mem(d).map_err(|_| anyhow!(UNREAD))?;
     unshare_pages(&mut doc)?;
     for (no, pid) in doc.get_pages() {
         let Some(at) = left.get(&no).filter(|v| !v.is_empty()) else { continue };
@@ -930,7 +938,7 @@ fn without_marks(d: &[u8], left: &std::collections::BTreeMap<u32, Vec<usize>>) -
         page.set("Annots", list.into_iter().enumerate().filter(|(k, _)| !at.contains(k)).map(|(_, o)| o).collect::<Vec<_>>());
     }
     let mut out = Vec::new();
-    doc.save_to(&mut out).map_err(|e| anyhow!("the original could not be drawn: {e}"))?;
+    doc.save_to(&mut out).map_err(|_| anyhow!("the original could not be drawn, so no copy was made"))?;
     Ok(out)
 }
 
@@ -990,7 +998,22 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
 
 /// As `redact`; without `text` every page of the copy becomes a picture.
 pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
-    let mut base = Document::load_mem(d).map_err(|e| anyhow!("this PDF could not be read: {e}"))?;
+    covered_copy(d, req, text).map_err(|e| said(e, UNREAD))
+}
+
+const UNREAD: &str = "this PDF could not be read to its end, so no copy was made";
+const UNCHECKED: &str = "the copy could not be checked, so none was written";
+const UNSAVED: &str = "the copy could not be saved; the folder may be full or protected";
+
+fn said(e: anyhow::Error, or: &'static str) -> anyhow::Error {
+    if e.is::<&'static str>() || e.is::<String>() {
+        return e;
+    }
+    anyhow!(or)
+}
+
+fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
+    let mut base = Document::load_mem(d).map_err(|_| anyhow!(UNREAD))?;
     if base.is_encrypted() {
         bail!("this PDF is protected with a password; Clean cannot cover parts of it");
     }
@@ -1086,9 +1109,13 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             }
         }
     }
+    let covered: Vec<ObjectId> = asked.iter().filter_map(|p| pages.get(&(*p as u32 + 1)).copied()).collect();
+    shapes::part(&mut base, &covered, clock)?;
     let dark = lists::tidy(&mut base);
     let mut flat_bytes = Vec::new();
-    unmarked(&base, asked.iter().filter_map(|p| pages.get(&(*p as u32 + 1)))).save_to(&mut flat_bytes).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
+    unmarked(&base, asked.iter().filter_map(|p| pages.get(&(*p as u32 + 1))))
+        .save_to(&mut flat_bytes)
+        .map_err(|_| anyhow!("the copy could not be written, so no copy was made"))?;
     // the copy is compared with the original without the marks that are left out (they are in the list of what went)
     let shown: Option<Vec<u8>> = if left.values().any(|v| !v.is_empty()) { Some(without_marks(d, &left)?) } else { None };
     let d = shown.as_deref().unwrap_or(d);
@@ -1126,11 +1153,11 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                     let why = c.soft.clone().unwrap_or_default();
                     touched.extend(&c.fonts);
                     let mut bytes = Vec::new();
-                    doc.clone().save_to(&mut bytes).map_err(|e| anyhow!("the page could not be drawn: {e}"))?;
+                    doc.clone().save_to(&mut bytes).map_err(|_| anyhow!("the page could not be drawn, so no copy was made"))?;
                     // it has to pass the same checks as a page that stays text
                     let kept = kept_of(&c, geo);
                     let new = checked(c, r, geo, bx);
-                    let mut wrong = wrong_page(&bytes, d, &flat_bytes, &mut looks, &new).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
+                    let mut wrong = wrong_page(&bytes, d, &flat_bytes, &mut looks, &new).map_err(|e| said(e, UNCHECKED))?;
                     if wrong.is_none() && !gate_open() {
                         let page = gate::Page { index: r.page, boxes: drawn[&r.page].clone(), way: gate::Way::Text { kept } };
                         wrong = last.look(&bytes, &[page])?.first().map(|w| w.1);
@@ -1218,7 +1245,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         }
         lists::canonical(&mut doc);
         let mut out = Vec::new();
-        doc.save_to(&mut out).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
+        doc.save_to(&mut out).map_err(|_| anyhow!("the copy could not be written, so no copy was made"))?;
         if !gate_open() {
             gate::same_pages(original, &out)?;
         }
@@ -1226,7 +1253,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         let mut again = false;
         for c in &user_boxes {
             clock.check()?;
-            if let Some(why) = wrong_page(&out, d, &flat_bytes, &mut looks, c).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
+            if let Some(why) = wrong_page(&out, d, &flat_bytes, &mut looks, c).map_err(|e| said(e, UNCHECKED))? {
                 forced.insert(c.page, format!("{why}, so it is a picture"));
                 again = true;
             }
@@ -1237,15 +1264,14 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         let compare = true;
         if !again && compare {
             // the pages without a box must look and read as before
-            let changed = changed_pages(d, &flat_bytes, &out, clock, |p| asked.contains(&p) || extra.contains_key(&p))
-                .map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
+            let changed = changed_pages(d, &flat_bytes, &out, clock, |p| asked.contains(&p) || extra.contains_key(&p)).map_err(|e| said(e, UNCHECKED))?;
             for (page, why) in changed {
                 extra.insert(page, why.into());
                 again = true;
             }
         }
         if !again && !gate_open() {
-            for (page, why) in last.look(&out, &gated).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
+            for (page, why) in last.look(&out, &gated).map_err(|e| said(e, UNCHECKED))? {
                 if done.iter().any(|p| p.page == page + 1 && matches!(p.kind, Kind::Picture { .. })) {
                     bail!("{why} (page {}), so none was written", page + 1);
                 }
@@ -1288,7 +1314,7 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
                 break;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => bail!("the copy could not be saved: {e}"),
+            Err(_) => bail!(UNSAVED),
         }
     }
     let Some((t, mut f)) = tmp else { bail!("the copy could not be saved: no free temporary name") };
@@ -1309,7 +1335,7 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             bail!("a file with the name of the copy exists already; it was not replaced");
         }
-        bail!("the copy could not be saved: {e}");
+        bail!(UNSAVED);
     }
     Ok(Written { pages: o.pages, removed: o.removed, unread: o.unread })
 }
@@ -1392,9 +1418,9 @@ fn from_user(vis: &Rect, rot: i64, r: &Rect) -> [f64; 4] {
 /// How many letters other than spaces PDFium finds with their middle inside one of the rectangles of a page. Letters
 /// drawn invisible do not count.
 fn band_letters(pdf: &[u8], index: usize, bands: &[Rect]) -> Result<usize> {
-    let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(pdf, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
-    let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
-    let t = page.text().map_err(|e| anyhow!("{e}"))?;
+    let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(pdf, None).map_err(|_| anyhow!(UNREAD))?;
+    let page = doc.pages().get(index as i32).map_err(|_| anyhow!(UNREAD))?;
+    let t = page.text().map_err(|_| anyhow!(UNREAD))?;
     let mut n = 0;
     for c in t.chars().iter() {
         let Some(ch) = c.unicode_char() else { continue };

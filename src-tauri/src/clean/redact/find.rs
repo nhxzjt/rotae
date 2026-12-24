@@ -13,7 +13,7 @@ struct Letter {
 
 /// The words of a page: letters and digits that stand next to each other, as the reader of the library gives them.
 fn words(page: &pdfium_render::prelude::PdfPage) -> Result<Vec<Vec<Letter>>> {
-    let text = page.text().map_err(|e| anyhow!("{e}"))?;
+    let text = page.text().map_err(|_| anyhow!(super::UNREAD))?;
     let mut out: Vec<Vec<Letter>> = vec![Vec::new()];
     for c in text.chars().iter() {
         let ch = c.unicode_char().unwrap_or(' ');
@@ -39,8 +39,8 @@ fn telling(w: &str, capital: bool) -> bool {
 
 /// The places, by page, where a word under the boxes stands again without a box over it.
 pub fn elsewhere(d: &[u8], asked: &[CoverPage]) -> Result<Vec<CoverPage>> {
-    let pdf = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(d, None).map_err(|e| anyhow!("this PDF could not be read: {e}"))?;
-    let doc = Document::load_mem(d).map_err(|e| anyhow!("this PDF could not be read: {e}"))?;
+    let pdf = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(d, None).map_err(|_| anyhow!(super::UNREAD))?;
+    let doc = Document::load_mem(d).map_err(|_| anyhow!(super::UNREAD))?;
     let ids = doc.get_pages();
     // every page: its words and where its boxes are
     let mut pages = Vec::new();
@@ -56,7 +56,7 @@ pub fn elsewhere(d: &[u8], asked: &[CoverPage]) -> Result<Vec<CoverPage>> {
     let mut want: std::collections::BTreeSet<Vec<String>> = Default::default();
     for (no, _, _, boxes, words) in &pages {
         let Ok(page) = pdf.pages().get(*no as i32) else { continue };
-        let text = page.text().map_err(|e| anyhow!("{e}"))?;
+        let text = page.text().map_err(|_| anyhow!(super::UNREAD))?;
         let capitals: Vec<Rect> = text
             .chars()
             .iter()

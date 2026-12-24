@@ -7,9 +7,17 @@ const MARGIN: f64 = 0.1;
 const SMALL: f64 = 3.0;
 const SHARED: f64 = 0.2;
 const RULE: f64 = 1.5;
+const LETTER_GAP: f64 = 0.5;
+const TURNED_LETTERS: usize = 200;
+
+struct Seen {
+    ink: Rect,
+    whole: Rect,
+    turn: i32,
+}
 
 struct Shown {
-    letters: Vec<(Rect, Rect)>,
+    letters: Vec<Seen>,
     things: Vec<Rect>,
     size: (f64, f64),
 }
@@ -34,24 +42,44 @@ fn shown(pdf: &[u8], index: usize) -> Result<Shown> {
         true
     });
     things.extend(page.annotations().iter().filter_map(|a| a.bounds().ok()).map(|r| placed(&ID, &user(r))));
-    let letters = sheet.letters.iter().map(|l| (points(&l.ink), points(&joined(&l.ink, &l.cell)))).collect();
+    let letters = sheet.letters.iter().map(|l| Seen { ink: points(&l.ink), whole: points(&joined(&l.ink, &l.cell)), turn: l.turn }).collect();
     Ok(Shown { letters, things, size })
 }
 
-fn is_touched(b: &Rect, (ink, whole): &(Rect, Rect)) -> bool {
-    gate::ink_touched(ink, b, (1.0, 1.0)) || covers_enough(whole, b)
+fn is_touched(b: &Rect, l: &Seen) -> bool {
+    gate::ink_touched(&l.ink, b, (1.0, 1.0)) || covers_enough(&l.whole, b)
+}
+
+fn turned_beside(s: &Shown, line: &Rect, turns: &[i32], most: f64) -> Option<Rect> {
+    let meet = |a: &Rect, b: &Rect, x: f64, y: f64| a[0] <= b[2] + x && a[2] >= b[0] - x && a[1] <= b[3] + y && a[3] >= b[1] - y;
+    let others: Vec<&Rect> = s.letters.iter().filter(|l| !turns.contains(&l.turn)).map(|l| &l.whole).collect();
+    let mut found: Vec<&Rect> = others.iter().copied().filter(|r| meet(r, line, most, 0.0)).collect();
+    let mut at = 0;
+    while at < found.len() && found.len() <= TURNED_LETTERS {
+        let from = found[at];
+        let slack = LETTER_GAP * (from[2] - from[0]).min(from[3] - from[1]);
+        let more: Vec<&Rect> = others.iter().copied().filter(|r| meet(r, from, slack, slack) && !found.iter().any(|f| std::ptr::eq(*f, *r))).collect();
+        found.extend(more);
+        at += 1;
+    }
+    found.into_iter().copied().reduce(|a, b| joined(&a, &b))
 }
 
 fn grown(s: &Shown, b: &Rect, upright: bool) -> (f64, f64) {
     let (lo, hi) = if upright { (0, 2) } else { (1, 3) };
     let mut range = (b[lo], b[hi]);
     let mut em: f64 = 0.0;
-    for (_, w) in s.letters.iter().filter(|l| is_touched(b, l)) {
+    let mut turns = Vec::new();
+    let mut covered = *b;
+    for l in s.letters.iter().filter(|l| is_touched(b, l)) {
+        let w = &l.whole;
         range = (range.0.min(w[lo]), range.1.max(w[hi]));
         em = em.max(w[hi] - w[lo]);
+        covered = joined(&covered, w);
+        turns.push(l.turn);
     }
     let line = range;
-    for (_, w) in &s.letters {
+    for w in s.letters.iter().map(|l| &l.whole) {
         let middle = (w[lo] + w[hi]) / 2.0;
         if middle > line.0 && middle < line.1 {
             range = (range.0.min(w[lo]), range.1.max(w[hi]));
@@ -59,6 +87,11 @@ fn grown(s: &Shown, b: &Rect, upright: bool) -> (f64, f64) {
         }
     }
     let most = SMALL * if em > 0.0 { em } else { b[hi] - b[lo] };
+    turns.sort_unstable();
+    turns.dedup();
+    if let Some(t) = Some(turns).filter(|t| !t.is_empty()).and_then(|t| turned_beside(s, &covered, &t, most)).filter(|t| t[hi] - t[lo] <= most) {
+        range = (range.0.min(t[lo]), range.1.max(t[hi]));
+    }
     let text = range;
     for t in &s.things {
         let high = t[hi] - t[lo];
@@ -97,7 +130,7 @@ pub fn over_letters(pdf: &[u8], index: usize, asked: &[[f64; 4]]) -> Result<Vec<
     let mut out = asked.to_vec();
     for b in asked {
         let b = [b[0] * s.size.0, b[1] * s.size.1, (b[0] + b[2]) * s.size.0, (b[1] + b[3]) * s.size.1];
-        for (_, w) in s.letters.iter().filter(|l| is_touched(&b, l)) {
+        for w in s.letters.iter().filter(|l| is_touched(&b, l)).map(|l| &l.whole) {
             let more = MARGIN * (w[3] - w[1]).max(w[2] - w[0]);
             out.push(share(&[w[0] - more, w[1] - more, w[2] + more, w[3] + more], s.size));
         }

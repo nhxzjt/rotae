@@ -7,7 +7,7 @@
 //! `layout.rs`, which says what every number written for a line with a covered word follows from.
 
 use super::deep::{Looked, Paint, Reach};
-use super::font::Font;
+use super::font::{Font, Sign};
 use super::layout::{plan_page, Out, Plan};
 use crate::clean::limits::{Clock, CLIP_STEPS, PLACES_BESIDE_LINES};
 use lopdf::content::{Content, Operation};
@@ -49,12 +49,15 @@ pub fn meets(a: &Rect, boxes: &[Rect]) -> bool {
     boxes.iter().any(|b| !(a[2] < b[0] - E || a[0] > b[2] + E || a[3] < b[1] - E || a[1] > b[3] + E))
 }
 
+const LARGEST: f64 = 1e7;
+
 pub fn num(o: &Object) -> Option<f64> {
-    match o {
-        Object::Integer(i) => Some(*i as f64),
-        Object::Real(r) => Some(*r),
-        _ => None,
-    }
+    let v = match o {
+        Object::Integer(i) => *i as f64,
+        Object::Real(r) => *r,
+        _ => return None,
+    };
+    (v.abs() <= LARGEST).then_some(v)
 }
 
 #[derive(Clone)]
@@ -264,6 +267,7 @@ pub(super) struct Gl {
     pub letters: usize,
     /// A mark after which a program may set a wider space.
     pub stop: bool,
+    pub sign: Sign,
     pub st: Ts,
     /// The transformation of the page that stood when the letter was drawn.
     pub ctm: Mat,
@@ -685,6 +689,15 @@ impl<'a> Walker<'a> {
         self.over = if super::planted("keep_below") { Vec::new() } else { super::flat::opaque_pictures(self.doc, &ops, res) };
         self.walk(ops.clone(), res, ctm)?;
         self.plan = plan_page(&mut self.objs, self.boxes, self.page, self.whole_mode)?;
+        let taken: std::collections::BTreeSet<&Vec<u8>> = self.objs.iter().flatten().filter(|g| g.hit).map(|g| &g.st.font).collect();
+        for name in taken {
+            match self.dict_in(res, b"Font").and_then(|fd| fd.get(name).ok()) {
+                Some(Object::Reference(r)) => {
+                    self.covered_fonts.insert(*r);
+                }
+                _ => return unsure("a font that is not an object of its own"),
+            }
+        }
         self.spans = self.plan.lines.iter().map(reach_of).collect();
         self.decide_clips()?;
         self.decide_pieces();
@@ -1675,7 +1688,7 @@ impl<'a> Walker<'a> {
                                     let space = !two && code == 32;
                                     let blank = self.font(res, &name).map_or(code == 32, |f| f.is_blank(code));
                                     let letters = self.font(res, &name).map_or(1, |f| f.letters(code));
-                                    let stop = self.font(res, &name).is_some_and(|f| f.is_stop(code));
+                                    let (stop, sign) = self.font(res, &name).map_or((false, Sign::Letter), |f| (f.is_stop(code), f.sign(code)));
                                     let mut adv = w + 1000.0 * gs.tc / gs.fs;
                                     if space {
                                         adv += 1000.0 * gs.tw / gs.fs;
@@ -1742,6 +1755,7 @@ impl<'a> Walker<'a> {
                                         blank,
                                         letters,
                                         stop,
+                                        sign,
                                         st,
                                         ctm: gs.ctm,
                                         ab,

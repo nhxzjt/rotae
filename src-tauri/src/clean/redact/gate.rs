@@ -124,6 +124,7 @@ pub struct Letter {
     pub ink: Rect,
     pub cell: Rect,
     foot: Option<(f64, f64)>,
+    pub turn: i32,
 }
 
 pub struct Sheet {
@@ -138,7 +139,7 @@ fn shown_place(page: &PdfPage) -> Result<Mat> {
     const STEP: f32 = 1000.0;
     let big = PdfRenderConfig::new().set_target_size(FAR, FAR);
     let at = |x: f32, y: f32| -> Result<(f64, f64)> {
-        let (u, v) = page.points_to_pixels(PdfPoints::new(x), PdfPoints::new(y), &big).map_err(|e| anyhow!("{e}"))?;
+        let (u, v) = page.points_to_pixels(PdfPoints::new(x), PdfPoints::new(y), &big).map_err(|_| anyhow!(super::UNREAD))?;
         Ok((u as f64 / FAR as f64, v as f64 / FAR as f64))
     };
     let (o, x, y) = (at(0.0, 0.0)?, at(STEP, 0.0)?, at(0.0, STEP)?);
@@ -149,7 +150,7 @@ fn shown_place(page: &PdfPage) -> Result<Mat> {
 pub fn sheet(page: &PdfPage) -> Result<Sheet> {
     let to_shown = shown_place(page)?;
     let size = (page.width().value as f64, page.height().value as f64);
-    let text = page.text().map_err(|e| anyhow!("{e}"))?;
+    let text = page.text().map_err(|_| anyhow!(super::UNREAD))?;
     let (mut letters, mut gaps) = (Vec::new(), Vec::new());
     for c in text.chars().iter() {
         let sign = c.unicode_char().filter(|c| *c != '\0');
@@ -168,7 +169,8 @@ pub fn sheet(page: &PdfPage) -> Result<Sheet> {
         }
         let ink = bounds_of(&to_shown, b[0], b[1], b[2], b[3]);
         let foot = c.origin().ok().map(|(x, y)| (x.value as f64, y.value as f64));
-        letters.push(Letter { sign, ink, cell: cell.unwrap_or(ink), foot });
+        let turn = c.angle_degrees().map_or(0, |a| a.round() as i32).rem_euclid(360);
+        letters.push(Letter { sign, ink, cell: cell.unwrap_or(ink), foot, turn });
     }
     Ok(Sheet { size, to_shown, letters, gaps })
 }
@@ -262,8 +264,8 @@ fn target(size: (f64, f64), boxes: &[[f64; 4]]) -> (i32, i32) {
 }
 
 fn drawn(page: &PdfPage, to: (i32, i32)) -> Result<image::RgbImage> {
-    let bmp = page.render_with_config(&PdfRenderConfig::new().set_target_size(to.0, to.1)).map_err(|e| anyhow!("{e}"))?;
-    let img = bmp.as_image().map_err(|e| anyhow!("{e}"))?.to_rgb8();
+    let bmp = page.render_with_config(&PdfRenderConfig::new().set_target_size(to.0, to.1)).map_err(|_| anyhow!(super::UNREAD))?;
+    let img = bmp.as_image().map_err(|_| anyhow!(super::UNREAD))?.to_rgb8();
     if (img.width() as i32, img.height() as i32) != to {
         bail!("a page could not be drawn in the size that was asked for");
     }

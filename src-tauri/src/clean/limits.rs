@@ -15,6 +15,7 @@ pub(super) const LETTERS_ON_A_PAGE: usize = 1_200_000;
 pub(super) const LETTERS_IN_ALL: usize = 60_000_000;
 pub(super) const LETTERS_ON_A_LINE: usize = 20_000;
 pub(super) const CLIP_STEPS: usize = 200_000_000;
+pub(super) const LETTERS_COMPARED: usize = 200_000_000;
 pub(super) const PLACES_BESIDE_LINES: usize = 20_000_000;
 const TIME_FOR_A_FILE: f64 = 100.0;
 const TIME_FOR_A_PAGE: f64 = 0.25;

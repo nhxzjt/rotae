@@ -77,13 +77,36 @@ struct Settle<'a> {
 impl Settle<'_> {
     fn write(&mut self, which: &[Thing]) {
         for t in ALL.iter().filter(|t| which.contains(t)) {
-            let Some(w) = self.want.get(t) else { continue };
-            if self.have.get(t).is_some_and(|h| same(h, w)) {
+            let Some(w) = self.want.get(t).cloned() else { continue };
+            if self.have.get(t).is_some_and(|h| same(h, &w)) {
                 continue;
             }
+            if *t == State {
+                let set: Vec<(Thing, Operation)> = w.iter().filter_map(|o| self.set_by(o)).flatten().collect();
+                for (thing, set) in set {
+                    self.have.insert(thing, vec![set]);
+                }
+            }
             self.out.extend(w.iter().cloned());
-            self.have.insert(*t, w.clone());
+            self.have.insert(*t, w);
         }
+    }
+
+    fn set_by(&self, op: &Operation) -> Option<Vec<(Thing, Operation)>> {
+        const SAME: [(&[u8], Thing, &str); 7] =
+            [(b"LW", Width, "w"), (b"LC", Cap, "J"), (b"LJ", Join, "j"), (b"ML", Miter, "M"), (b"D", Dash, "d"), (b"RI", Intent, "ri"), (b"FL", Flat, "i")];
+        let keys = self.keys(op)?;
+        let value = |o: &Object| self.doc.dereference(o).ok().map(|(_, o)| o.clone());
+        let one = |(key, thing, name): &(&[u8], Thing, &str)| {
+            let v = value(keys.get(key).ok()?);
+            let operands = match (thing, v) {
+                (Dash, Some(Object::Array(a))) if a.len() == 2 => a.iter().map(value).collect(),
+                (Dash, _) => None,
+                (_, v) => v.map(|v| vec![v]),
+            };
+            Some(operands.map(|o| (*thing, Operation::new(name, o))))
+        };
+        SAME.iter().filter_map(one).collect()
     }
 
     fn keys(&self, op: &Operation) -> Option<&Dictionary> {
@@ -102,31 +125,24 @@ impl Settle<'_> {
         list.push(op.clone());
     }
 
-    fn state(&mut self, op: &Operation) {
-        // a state that also sets what instructions set is written where it stands
-        const MIXED: [&[u8]; 8] = [b"LW", b"LC", b"LJ", b"ML", b"D", b"RI", b"FL", b"Font"];
+    fn state(&mut self, op: &Operation) -> Option<()> {
         let Some(new) = self.keys(op).cloned() else {
             self.write(&ALL);
             self.out.push(op.clone());
-            return;
+            return Some(());
         };
-        if MIXED.iter().any(|k| new.has(k)) {
-            self.write(&ALL);
-            self.out.push(op.clone());
-            // what it set is not known here any more: the next of each is written again
-            for t in [Width, Cap, Join, Miter, Dash, Intent, Flat, Font] {
-                self.want.remove(&t);
-                self.have.remove(&t);
-            }
-            self.want.entry(State).or_default().push(op.clone());
-            self.have.insert(State, self.want[&State].clone());
-            return;
+        if new.has(b"Font") {
+            return None;
+        }
+        for (thing, set) in self.set_by(op)? {
+            self.want.insert(thing, vec![set]);
         }
         // an earlier one of which nothing is left goes
         let old = self.want.remove(&State).unwrap_or_default();
         let mut list: Vec<Operation> = old.into_iter().filter(|o| self.keys(o).is_none_or(|d| d.iter().any(|(k, _)| k != b"Type" && !new.has(k)))).collect();
         list.push(op.clone());
         self.want.insert(State, list);
+        Some(())
     }
 }
 
@@ -150,7 +166,7 @@ pub fn settle(doc: &Document, ops: Vec<Operation>, res: &Dictionary) -> Option<V
                 (s.want, s.have) = stack.pop()?;
                 s.out.push(op.clone());
             }
-            "gs" => s.state(op),
+            "gs" => s.state(op)?,
             "m" | "l" | "re" | "c" | "v" | "y" | "h" | "W" | "W*" => path.push(op.clone()),
             "f" | "F" | "f*" | "S" | "s" | "B" | "B*" | "b" | "b*" | "n" => {
                 match op.operator.as_str() {
@@ -171,7 +187,13 @@ pub fn settle(doc: &Document, ops: Vec<Operation>, res: &Dictionary) -> Option<V
                     s.out.push(op.clone());
                 } else {
                     // nothing is written in it: only what it sets stays
-                    ops[i..i + len].iter().for_each(|o| if o.operator == "gs" { s.state(o) } else { s.set(o) });
+                    for o in &ops[i..i + len] {
+                        if o.operator == "gs" {
+                            s.state(o)?;
+                        } else {
+                            s.set(o);
+                        }
+                    }
                     if let Some(t) = ops[i..i + len].iter().rfind(|o| matches!(o.operator.as_str(), "TD" | "TL")).filter(|o| o.operator == "TD") {
                         s.want.insert(Leading, vec![Operation::new("TL", vec![Object::Real(-t.operands.get(1).and_then(num)?)])]);
                     }

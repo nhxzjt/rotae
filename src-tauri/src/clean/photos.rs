@@ -76,3 +76,40 @@ pub(super) fn change(doc: &mut Document, new: &dyn Fn(&[u8]) -> Option<Vec<u8>>)
     }
     Ok(())
 }
+
+const JPX_START: &[u8] = b"\0\0\0\x0CjP  ";
+const JPX_KEEP: [&[u8]; 6] = [b"jP  ", b"ftyp", b"rreq", b"jp2h", b"jpch", b"jp2c"];
+
+fn picture_boxes(data: &[u8]) -> Option<Vec<u8>> {
+    let (mut out, mut at) = (Vec::with_capacity(data.len()), 0);
+    while at < data.len() {
+        let short = u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize;
+        let kind = data.get(at + 4..at + 8)?;
+        let len = match short {
+            0 => data.len() - at,
+            1 => usize::try_from(u64::from_be_bytes(data.get(at + 8..at + 16)?.try_into().ok()?)).ok()?,
+            n => n,
+        };
+        let whole = data.get(at..at.checked_add(len.max(8))?)?;
+        if JPX_KEEP.contains(&kind) {
+            out.extend_from_slice(whole);
+        }
+        at += whole.len();
+    }
+    Some(out)
+}
+
+pub(super) fn without_notes(doc: &mut Document) -> anyhow::Result<()> {
+    let ids: Vec<_> = doc.objects.iter().filter(|(_, o)| matches!(o, Object::Stream(s) if s.content.starts_with(JPX_START))).map(|(id, _)| *id).collect();
+    for id in ids {
+        let Ok(Object::Stream(s)) = doc.get_object(id) else { continue };
+        if names(doc, &s.dict).is_none_or(|n| n != [b"JPXDecode"]) {
+            anyhow::bail!(STRANGE);
+        }
+        let Some(data) = picture_boxes(&s.content) else { anyhow::bail!(STRANGE) };
+        if let Ok(Object::Stream(s)) = doc.get_object_mut(id) {
+            s.set_content(data);
+        }
+    }
+    Ok(())
+}

@@ -34,8 +34,9 @@
 //! a twentieth of a point) can choose another reading than the other widths do.
 
 use super::content::{mul, Gl, Rect, Unsure};
+use super::near;
 
-fn unsure<T>(why: &str) -> Result<T, Unsure> {
+pub(super) fn unsure<T>(why: &str) -> Result<T, Unsure> {
     Err(Unsure(why.to_string()))
 }
 
@@ -46,7 +47,7 @@ const COVER_MIN: f64 = 1.0;
 /// The narrowest space of a line when there is no room otherwise, in em.
 const SPACE_MIN: f64 = 0.2;
 /// A gap inside a group smaller than this is a kern; a bigger one is a space.
-const KERN: f64 = 0.15;
+pub(super) const KERN: f64 = 0.15;
 /// A kern smaller than this, in em, is the rounding of the program that wrote the page: it is not kept.
 pub const KERN_KEEP: f64 = 0.008;
 /// A gap of this size or more begins a new group (a column).
@@ -148,6 +149,7 @@ pub struct Parts {
 
 const LINE_AIR: f64 = 0.15;
 const LEAST_FREE: f64 = 0.25;
+const STRETCH: f64 = 0.005;
 const BESIDE: f64 = 1.0;
 
 fn left_of(whole: (f64, f64), taken: &[(f64, f64)]) -> Vec<(f64, f64)> {
@@ -201,7 +203,7 @@ fn parts_of(objs: &[Vec<Gl>], lines: &[Vec<P>], index: usize, asked: &Rect) -> P
         ways.push(way);
         let height = |p: &P| {
             let g = &objs[p.o][p.k];
-            (p.perp + (g.desc / 1000.0 * g.st.fs + g.st.rise) * p.n, p.perp + (g.asc / 1000.0 * g.st.fs + g.st.rise) * p.n)
+            (p.perp + (g.desc / 1000.0 * g.st.fs + g.st.rise) * p.v, p.perp + (g.asc / 1000.0 * g.st.fs + g.st.rise) * p.v)
         };
         let (lo, hi) = line.iter().map(height).fold((f64::MAX, f64::MIN), |a, h| (a.0.min(h.0), a.1.max(h.1)));
         let Some(across) = way.map(|w| 1 - w) else {
@@ -249,16 +251,17 @@ fn parts_of(objs: &[Vec<Gl>], lines: &[Vec<P>], index: usize, asked: &Rect) -> P
     parts
 }
 
-struct P {
-    o: usize,
-    k: usize,
-    ang: i64,
-    perp: f64,
-    along: f64,
-    n: f64,
-    fsp: f64,
-    dx: f64,
-    dy: f64,
+pub(super) struct P {
+    pub o: usize,
+    pub k: usize,
+    pub ang: i64,
+    pub perp: f64,
+    pub along: f64,
+    pub n: f64,
+    pub v: f64,
+    pub fsp: f64,
+    pub dx: f64,
+    pub dy: f64,
 }
 
 /// One letter of a line, read in the order along the line.
@@ -463,6 +466,10 @@ struct Pending {
     phi: f64,
 }
 
+pub(super) fn in_order(line: &mut [P]) {
+    line.sort_by(|a, b| (a.along, a.o, a.k).partial_cmp(&(b.along, b.o, b.k)).unwrap_or(std::cmp::Ordering::Equal));
+}
+
 /// Reads all letters of the page and decides, for every line that has a covered letter, where each visible piece of
 /// it starts, and what is drawn over each covered text.
 pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Plan, Unsure> {
@@ -492,7 +499,8 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
             }
             let m = mul(&g.tm, &g.ctm);
             let n = m[0].hypot(m[1]);
-            if !(n.is_finite() && n > 1e-9) {
+            let v_ = (m[0] * m[3] - m[1] * m[2]).abs() / n;
+            if !(n.is_finite() && n > 1e-9 && v_.is_finite() && v_ > 1e-9) {
                 return unsure("a text matrix that cannot be used");
             }
             let (dx, dy) = (m[0] / n, m[1] / n);
@@ -500,7 +508,7 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
             if a <= -std::f64::consts::PI + 1e-3 {
                 a += 2.0 * std::f64::consts::PI;
             }
-            v.push(P { o, k, ang: (a * 100.0).round() as i64, perp: -dy * m[4] + dx * m[5], along: dx * m[4] + dy * m[5], n, fsp: g.st.fs.abs() * n, dx, dy });
+            v.push(P { o, k, ang: (a * 100.0).round() as i64, perp: -dy * m[4] + dx * m[5], along: dx * m[4] + dy * m[5], n, v: v_, fsp: g.st.fs.abs() * v_, dx, dy });
         }
     }
     v.sort_by(|a, b| (a.ang, a.perp).partial_cmp(&(b.ang, b.perp)).unwrap_or(std::cmp::Ordering::Equal));
@@ -520,10 +528,18 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
             if line.len() > crate::clean::limits::LETTERS_ON_A_LINE && line.iter().any(|p| objs[p.o][p.k].hit) {
                 return unsure("more letters on a line with covered letters than can be laid out");
             }
-            line.sort_by(|a, b| (a.along, a.o, a.k).partial_cmp(&(b.along, b.o, b.k)).unwrap_or(std::cmp::Ordering::Equal));
+            in_order(&mut line);
             lines.push(line);
         }
     }
+    let mut lines = near::joined(objs, lines, &page)?;
+    for line in &mut lines {
+        if line.iter().any(|p| objs[p.o][p.k].hit) {
+            near::take_marks(objs, line, &mut plan);
+            near::take_fillers(objs, line, &mut plan);
+        }
+    }
+    lines.retain(|l| !l.is_empty());
     // A space at the edge of a covered text stays: whether a box reaches the space beside a letter depends on how the
     // two letters are kerned, so it would say something about the covered letter. Only spaces between two covered
     // letters go with them (a covered text of several words is one run).
@@ -727,6 +743,9 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
     if gm.iter().any(|m| m.g.st.th != 1.0) {
         return unsure("text with a horizontal scale on a line with covered letters");
     }
+    if gm.iter().any(|m| (m.p.v - m.p.n).abs() > STRETCH * m.p.n) {
+        return unsure("letters stretched to one side on a line with covered letters");
+    }
     if gm.iter().any(|m| m.g.st.fs <= 0.0) {
         return unsure("text with a negative size on a line with covered letters");
     }
@@ -777,8 +796,8 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
         let (mut plo, mut phi) = (f64::MAX, f64::MIN);
         for m in &gm {
             let (g, p) = (m.g, m.p);
-            plo = plo.min(p.perp + (g.desc / 1000.0 * g.st.fs + g.st.rise) * p.n);
-            phi = phi.max(p.perp + (g.asc / 1000.0 * g.st.fs + g.st.rise) * p.n);
+            plo = plo.min(p.perp + (g.desc / 1000.0 * g.st.fs + g.st.rise) * p.v);
+            phi = phi.max(p.perp + (g.asc / 1000.0 * g.st.fs + g.st.rise) * p.v);
         }
         let (l, r) = (pa + INSET, pz - INSET);
         let em = gm.iter().map(|m| m.em).fold(0.0, f64::max);
@@ -1062,8 +1081,8 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
                 let (mut plo, mut phi) = (f64::MAX, f64::MIN);
                 for m in &gm[it.lo..=it.hi] {
                     let (g, p) = (m.g, m.p);
-                    plo = plo.min(p.perp + (g.desc / 1000.0 * g.st.fs + g.st.rise) * p.n);
-                    phi = phi.max(p.perp + (g.asc / 1000.0 * g.st.fs + g.st.rise) * p.n);
+                    plo = plo.min(p.perp + (g.desc / 1000.0 * g.st.fs + g.st.rise) * p.v);
+                    phi = phi.max(p.perp + (g.asc / 1000.0 * g.st.fs + g.st.rise) * p.v);
                 }
                 map.runs.push((so, eo, l, r));
                 pend.push(Pending { ang, dx, dy, l, r, plo, phi });

@@ -662,7 +662,9 @@ fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) ->
     flush(&mut run, &mut new_w);
     let dm = doc.get_dictionary_mut(d_id).map_err(|_| "a font that cannot be changed".to_string())?;
     dm.set("W", Object::Array(new_w));
-    dm.remove(b"DW");
+    for key in [b"DW".as_slice(), b"DW2", b"W2"] {
+        dm.remove(key);
+    }
     // the set of character ids that the program holds: the codes that are still shown, and 0
     if let Some(Object::Reference(cs)) = desc.as_ref().and_then(|d| d.get(b"CIDSet").ok()).cloned() {
         let last = new_of.values().copied().max().unwrap_or(0) as usize;

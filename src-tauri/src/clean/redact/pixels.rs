@@ -124,7 +124,7 @@ fn dots(doc: &Document, id: ObjectId, bits: bool) -> Result<image::DynamicImage,
     let cat = small.add_object(Object::Dictionary(cat));
     small.trailer.set("Root", Object::Reference(cat));
     let mut bytes = Vec::new();
-    small.save_to(&mut bytes).map_err(|e| bad(anyhow!("{e}")))?;
+    small.save_to(&mut bytes).map_err(|e| bad(e.into()))?;
     let read = || -> anyhow::Result<image::DynamicImage> {
         use pdfium_render::prelude::*;
         let d = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(&bytes, None)?;
@@ -214,6 +214,24 @@ fn packed(bits: impl Iterator<Item = bool>, w: usize, h: usize) -> Vec<u8> {
         }
     }
     out
+}
+
+pub fn plain_bits(doc: &Document, id: ObjectId) -> Result<Stream, String> {
+    let g = dots(doc, id, true)?.to_luma8();
+    let (w, h) = (g.width() as usize, g.height() as usize);
+    let Ok(Object::Stream(s)) = doc.get_object(id) else { return Err("a picture that cannot be read".into()) };
+    let size = |k: &[u8]| s.dict.get(k).ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| num(o));
+    if size(b"Width") != Some(w as f64) || size(b"Height") != Some(h as f64) {
+        return Err("a picture of another size than it says".into());
+    }
+    let mut dict = s.dict.clone();
+    for k in [b"Filter".as_slice(), b"DecodeParms", b"F", b"DP", b"Length", b"DL"] {
+        dict.remove(k);
+    }
+    dict.set("BitsPerComponent", 1);
+    let mut new = Stream::new(dict, packed(g.as_raw().iter().map(|p| *p > 127), w, h));
+    let _ = new.compress();
+    Ok(new)
 }
 
 fn fresh(w: usize, h: usize, bits: i64, data: Vec<u8>) -> Stream {

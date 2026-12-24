@@ -25,7 +25,7 @@ fn text(o: &Object) -> String {
 }
 
 fn open(d: &[u8]) -> Result<Document> {
-    let doc = Document::load_mem(d).map_err(|e| anyhow::anyhow!("this PDF could not be read: {e}"))?;
+    let doc = Document::load_mem(d).map_err(|_| anyhow::anyhow!("this PDF could not be read"))?;
     if doc.is_encrypted() {
         bail!("this PDF is protected with a password; remove the protection first");
     }
@@ -255,7 +255,7 @@ pub fn read(d: &[u8]) -> Result<Report> {
             }
         }
     }
-    let cat = doc.catalog().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let cat = doc.catalog().map_err(|_| anyhow::anyhow!("this PDF could not be read"))?;
     let xmp = all_dicts(&doc).filter(|(_, x)| x.has(b"Metadata")).count();
     if xmp > 0 {
         let len = cat.get(b"Metadata").ok().and_then(|m| doc.dereference(m).ok()).and_then(|(_, m)| m.as_stream().ok().map(|s| s.content.len()));
@@ -603,7 +603,7 @@ pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
         bail!("this PDF is built in a way Clean cannot rewrite without changing how its pages look, so no copy was made");
     }
     let mut out = Vec::new();
-    doc.save_to(&mut out).map_err(|e| anyhow::anyhow!("the clean PDF could not be written: {e}"))?;
+    doc.save_to(&mut out).map_err(|_| anyhow::anyhow!("the clean PDF could not be written"))?;
     Ok(out)
 }
 

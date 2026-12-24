@@ -32,6 +32,39 @@ pub struct Font {
     many: BTreeMap<u32, usize>,
     /// The codes of the marks after which a program may set a wider space (a full stop, a comma, a closing quote).
     stops: Codes,
+    signs: BTreeMap<u32, Sign>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sign {
+    Letter,
+    Mark,
+    Filler,
+    Unknown,
+}
+
+fn sign_of(u: u32) -> Sign {
+    const FILLERS: &str = "._-=*~\u{B7}\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}\u{2022}\u{2024}\u{2025}\u{2026}\u{2219}\u{22C5}\u{2500}";
+    match u {
+        0x300..=0x36F
+        | 0x483..=0x489
+        | 0x591..=0x5BD
+        | 0x610..=0x61A
+        | 0x64B..=0x65F
+        | 0x93C
+        | 0x941..=0x94D
+        | 0xE31
+        | 0xE34..=0xE3A
+        | 0xE47..=0xE4E
+        | 0x1AB0..=0x1AFF
+        | 0x1DC0..=0x1DFF
+        | 0x20D0..=0x20FF
+        | 0x3099
+        | 0x309A
+        | 0xFE20..=0xFE2F => Sign::Mark,
+        _ if char::from_u32(u).is_some_and(|c| FILLERS.contains(c)) => Sign::Filler,
+        _ => Sign::Letter,
+    }
 }
 
 fn num(o: &Object) -> Option<f64> {
@@ -87,7 +120,7 @@ impl Font {
     pub fn load(doc: &Document, f: &Dictionary) -> Option<Font> {
         let mut font = Self::load_widths(doc, f)?;
         font.has_unicode = matches!(get(doc, f, b"ToUnicode"), Some(Object::Stream(_)));
-        (font.blank, font.spaces, font.many, font.stops) = blank_codes(doc, f);
+        (font.blank, font.spaces, font.many, font.stops, font.signs) = blank_codes(doc, f);
         Some(font)
     }
 
@@ -102,6 +135,15 @@ impl Font {
             self.stops.contains(&code)
         } else {
             !self.two_byte && is_stop(code)
+        }
+    }
+
+    pub fn sign(&self, code: u32) -> Sign {
+        match self.signs.get(&code) {
+            Some(s) => *s,
+            None if self.has_unicode => Sign::Letter,
+            None if self.two_byte => Sign::Unknown,
+            None => sign_of(code),
         }
     }
 
@@ -131,6 +173,7 @@ impl Font {
             has_unicode: false,
             many: BTreeMap::new(),
             stops: Codes::new(),
+            signs: BTreeMap::new(),
         };
         let set_asc = |font: &mut Font, d: Option<&Dictionary>| {
             if let Some(d) = d {
@@ -269,10 +312,10 @@ type Codes = std::collections::BTreeSet<u32>;
 
 /// The codes that the table to Unicode of a font maps to a space, those of them that map to U+0020, and those that
 /// it maps to more than one letter (with how many letters other than spaces).
-fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, usize>, Codes) {
-    let (mut out, mut sp, mut many, mut stops) = (Codes::new(), Codes::new(), BTreeMap::new(), Codes::new());
-    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return (out, sp, many, stops) };
-    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return (out, sp, many, stops) };
+fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, usize>, Codes, BTreeMap<u32, Sign>) {
+    let (mut out, mut sp, mut many, mut stops, mut signs) = (Codes::new(), Codes::new(), BTreeMap::new(), Codes::new(), BTreeMap::new());
+    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return (out, sp, many, stops, signs) };
+    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return (out, sp, many, stops, signs) };
     let text = String::from_utf8_lossy(&bytes);
     let hex = |t: &str| t.strip_prefix('<').and_then(|t| t.strip_suffix('>')).and_then(|h| u32::from_str_radix(h, 16).ok());
     let toks: Vec<&str> = text.split_whitespace().collect();
@@ -298,6 +341,9 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
                         if is_stop(u) {
                             stops.insert(c);
                         }
+                        if sign_of(u) != Sign::Letter {
+                            signs.insert(c, sign_of(u));
+                        }
                     }
                     i += 2;
                 }
@@ -318,6 +364,9 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
                                 if is_stop(says) {
                                     stops.insert(lo + k);
                                 }
+                                if sign_of(says) != Sign::Letter {
+                                    signs.insert(lo + k, sign_of(says));
+                                }
                             }
                             left = left.saturating_sub((hi - lo) as usize);
                         }
@@ -328,7 +377,7 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
             _ => i += 1,
         }
     }
-    (out, sp, many, stops)
+    (out, sp, many, stops, signs)
 }
 
 fn is_stop(u: u32) -> bool {

@@ -126,12 +126,18 @@ fn replaced(pdf: &[u8], old: &str, new: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_page_size_that_two_readers_see_differently_is_refused() {
+fn a_page_size_that_cannot_be_read_surely_is_refused_or_makes_a_picture() {
     let src = made(LINE);
     for size in ["[0 0 612 4294967296]", "[0 0 4294967296 792]", "[-4294967296 0 612 792]"] {
         let odd = replaced(&src, "[0 0 612 792]", size);
-        let said = changed("odd-size", &odd, 0, name_box()).unwrap_err().to_string();
-        assert!(said.contains("read in two ways"), "{size}: {said}");
+        match changed("odd-size", &odd, 0, name_box()) {
+            Err(e) => assert!(e.to_string().contains("read in two ways"), "{size}: {e}"),
+            Ok(pdf) => {
+                assert_eq!(super::tests::pdfium_text(&pdf).trim(), "", "{size}");
+                let page = gate::Page { index: 0, boxes: vec![name_box()], way: gate::Way::Picture { burnt: true } };
+                assert!(gate::Gate::new(&odd, &odd, Default::default()).look(&pdf, &[page]).unwrap().is_empty(), "{size}");
+            }
+        }
     }
     assert!(!raw_has(&changed("plain-size", &src, 0, name_box()).unwrap(), NAME));
 }
