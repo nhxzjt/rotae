@@ -161,9 +161,19 @@ fn finish_file(doc: &mut Document) -> Vec<String> {
             _ => {}
         }
     }
-    let mut info = Dictionary::new();
-    info.set("Producer", Object::string_literal("Rotae"));
-    let info_id = doc.add_object(Object::Dictionary(info));
+    let about: std::collections::BTreeSet<_> = doc
+        .objects
+        .iter()
+        .filter(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Metadata")))
+        .map(|(id, _)| *id)
+        .collect();
+    for o in doc.objects.values_mut() {
+        if let Some(d) = own_dict(o) {
+            d.remove(b"Metadata");
+            d.remove(b"PieceInfo");
+        }
+        drop_links_to(o, &about);
+    }
     #[cfg(test)]
     let id_bytes = [0x52u8; 16];
     #[cfg(not(test))]
@@ -177,11 +187,32 @@ fn finish_file(doc: &mut Document) -> Vec<String> {
     for k in extra {
         doc.trailer.remove(&k);
     }
-    doc.trailer.set("Info", Object::Reference(info_id));
     doc.trailer
         .set("ID", Object::Array(vec![Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal), Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal)]));
     gone.push("the document information (title, author, dates)".to_string());
     gone
+}
+
+fn own_dict(o: &mut Object) -> Option<&mut Dictionary> {
+    match o {
+        Object::Dictionary(d) => Some(d),
+        Object::Stream(s) => Some(&mut s.dict),
+        _ => None,
+    }
+}
+
+fn drop_links_to(o: &mut Object, gone: &std::collections::BTreeSet<lopdf::ObjectId>) {
+    let points = |v: &Object| v.as_reference().is_ok_and(|r| gone.contains(&r));
+    if let Object::Array(a) = o {
+        a.retain(|v| !points(v));
+        a.iter_mut().for_each(|v| drop_links_to(v, gone));
+    } else if let Some(d) = own_dict(o) {
+        let keys: Vec<Vec<u8>> = d.iter().filter(|(_, v)| points(v)).map(|(k, _)| k.clone()).collect();
+        for k in keys {
+            d.remove(&k);
+        }
+        d.iter_mut().for_each(|(_, v)| drop_links_to(v, gone));
+    }
 }
 
 fn keep_only(d: &mut Dictionary, keys: &[&[u8]]) {

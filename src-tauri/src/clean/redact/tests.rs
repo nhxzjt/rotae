@@ -1028,3 +1028,66 @@ fn the_notes_after_a_copy_name_pages_reasons_and_what_went() {
     };
     assert_eq!(w.notes(), ["Covered; the rest is still text. Page(s): 1", "Now a picture (page(s) 2, 4): a clip", "Not in the copy: the links; attached files"]);
 }
+
+#[test]
+fn a_covered_copy_passes_the_last_look_of_clean() {
+    engine();
+    let d = TestDir::new("redact-whole-way");
+    let src = d.join("a.pdf");
+    std::fs::write(&src, build(&page(LINE))).unwrap();
+    let o = crate::clean::Options { pages: vec![crate::clean::CoverPage { page: 0, rects: vec![secret_box()] }], ..Default::default() };
+    let done = crate::clean::clean(&src, &o).unwrap();
+    assert!(done.after.findings.iter().all(|f| !f.removable), "{:?}", done.after.findings);
+    assert!(pdfium_text(&std::fs::read(&done.output).unwrap()).contains("Omega"));
+}
+
+#[test]
+fn metadata_on_fonts_and_nested_parts_goes_too() {
+    engine();
+    let mut doc = Document::load_mem(&build(&page(LINE))).unwrap();
+    let about = |doc: &mut Document, what: &str| doc.add_object(lopdf::Stream::new(dictionary! { "Type" => "Metadata", "Subtype" => "XML" }, format!("<x:xmpmeta>{what}</x:xmpmeta>").into_bytes()).with_compression(false));
+    let on_font = about(&mut doc, "ABOUT-FONT");
+    let nested = about(&mut doc, "ABOUT-NESTED");
+    let fonts: Vec<_> = doc.objects.iter().filter(|(_, o)| o.as_dict().is_ok_and(|d| d.get(b"Type").and_then(|t| t.as_name()).is_ok_and(|n| n == b"Font"))).map(|(id, _)| *id).collect();
+    assert!(!fonts.is_empty());
+    for id in fonts {
+        let d = doc.get_object_mut(id).unwrap().as_dict_mut().unwrap();
+        d.set("Metadata", on_font);
+        d.set("Extra", Object::Array(vec![Object::Dictionary(dictionary! { "Metadata" => nested })]));
+    }
+    let d = TestDir::new("redact-font-metadata");
+    let src = d.join("a.pdf");
+    doc.save(&src).unwrap();
+    let o = crate::clean::Options { pages: vec![crate::clean::CoverPage { page: 0, rects: vec![secret_box()] }], ..Default::default() };
+    let done = crate::clean::clean(&src, &o).unwrap();
+    let copy = std::fs::read(&done.output).unwrap();
+    assert!(pdfium_text(&copy).contains("Omega"));
+    let left = Document::load_mem(&copy).unwrap();
+    assert!(left.objects.values().all(|o| o.as_stream().map_or(true, |s| !s.content.windows(6).any(|w| w == b"ABOUT-"))));
+}
+
+#[test]
+#[ignore = "needs a folder of PDFs in ROTAE_PROOF; minutes"]
+fn public_files_are_covered_the_whole_way() {
+    engine();
+    let folder = std::env::var("ROTAE_PROOF").unwrap();
+    let (part, of) = std::env::var("ROTAE_PROOF_PART").ok().and_then(|p| p.split_once('/').map(|(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap()))).unwrap_or((1, 1));
+    let mut files: Vec<_> = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "pdf")).collect();
+    files.sort();
+    let d = TestDir::new("redact-public-way");
+    let mut kept = 0;
+    for (n, f) in files.iter().enumerate().filter(|(n, _)| n % of == part - 1) {
+        let src = d.join(&format!("{n}.pdf"));
+        std::fs::copy(f, &src).unwrap();
+        let o = crate::clean::Options { pages: vec![crate::clean::CoverPage { page: 0, rects: vec![[0.35, 0.4, 0.3, 0.02]] }], ..Default::default() };
+        match crate::clean::clean(&src, &o) {
+            Ok(done) => {
+                kept += 1;
+                let _ = std::fs::remove_file(done.output);
+            }
+            Err(e) => println!("REAL refused {}: {e:#}", f.file_name().unwrap().to_string_lossy()),
+        }
+        let _ = std::fs::remove_file(src);
+    }
+    println!("REAL kept {kept} part {part}/{of}");
+}
