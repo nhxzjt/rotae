@@ -31,6 +31,6 @@ modules:
       - for s in 32x32 128x128 256x256@2; do f=usr/share/icons/hicolor/$s/apps/rotae.png; [ -f "$f" ] && install -Dm644 "$f" "/app/share/icons/hicolor/${s%@2}/apps/app.rotae.desktop.png"; done; true
     sources:
       - type: file
-        url: https://github.com/nhxzjt/rotae/releases/download/v1.4.1/Rotae_1.4.1_amd64.deb
-        sha256: af102432713e22f891ccd24a43e8dbd25d7e50e20420c58dd035c4a336fea783
+        url: https://github.com/nhxzjt/rotae/releases/download/v1.5.0/Rotae_1.5.0_amd64.deb
+        sha256: 038d957ccad0eace1f50c025a11bb4834bc25ef5f7900550259d5da6d0371ddd
         dest-filename: rotae.deb
