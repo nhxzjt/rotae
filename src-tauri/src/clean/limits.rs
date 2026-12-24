@@ -3,7 +3,7 @@ use lopdf::{DecompressError, Document, Error, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
 
 pub(super) const PAGE_GROUPS_DEEP: usize = 60;
-pub(super) const OPERATIONS_ON_A_PAGE: usize = 750_000;
+pub(super) const OPERATIONS_ON_A_PAGE: usize = 1_200_000;
 pub(super) const OPERATIONS_IN_ALL: usize = 10_000_000;
 pub(super) const UNPACKED_AT_ONCE: usize = 256 << 20;
 pub(super) const UNPACKED_IN_ALL: usize = 1 << 30;
