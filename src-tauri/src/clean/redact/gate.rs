@@ -10,7 +10,8 @@ pub const LETTER: &str = "the last look at the copy found a covered letter in it
 pub const INK: &str = "the last look at the copy still saw something of the original under a box";
 pub const PICTURE: &str = "the last look at the copy found a picture under a box that still shows something";
 pub const BARE_BOX: &str = "the last look at the copy found a box that is not black";
-pub const NOT_ALONE: &str = "the last look at the copy found more than one picture on a page that is a picture";
+pub const NOT_ALONE: &str = "the last look at the copy did not find one readable picture on a page that became a picture";
+pub const TIPS: &str = "the last look at the copy found a part of a covered letter beside a box";
 
 const COUNT: &str = "the pages of this PDF are counted in two ways by different readers, so parts of it cannot be covered safely and no copy was made";
 const COPY_COUNT: &str = "the copy did not have the same pages as the original, so none was written";
@@ -37,7 +38,7 @@ pub struct Kept {
 
 pub enum Way {
     Text { kept: Vec<Kept> },
-    Picture { burnt: bool },
+    Picture { burnt: bool, bars: Vec<[f64; 4]> },
 }
 
 pub struct Page {
@@ -689,18 +690,26 @@ fn inverse_place(m: &Mat) -> Option<Mat> {
     Some([big[0] * LARGE, big[1] * LARGE, big[2] * LARGE, big[3] * LARGE, big[4], big[5]])
 }
 
-fn picture_page(page: &PdfPage, boxes: &[[f64; 4]], burnt: bool) -> Result<Option<&'static str>> {
+fn picture_page(page: &PdfPage, boxes: &[[f64; 4]], bars: &[[f64; 4]], source: Option<&PdfPage>) -> Result<Option<&'static str>> {
     let objects = page.objects();
     let Some(first) = objects.iter().next().filter(|_| objects.len() == 1) else { return Ok(Some(NOT_ALONE)) };
     let Some(dots) = first.as_image_object().and_then(|i| i.get_raw_image().ok()) else { return Ok(Some(NOT_ALONE)) };
-    if !burnt {
-        return Ok(None);
-    }
+    let Some(source) = source else { return Ok(None) };
     let rgb = dots.to_rgb8();
-    for b in boxes {
-        let (x0, y0, x1, y1) = crate::engines::image::pixel_box(b, rgb.width() as f64, rgb.height() as f64);
-        if (y0..y1).any(|y| (x0..x1).any(|x| rgb.get_pixel(x, y).0 != [0; 3])) {
+    let (w, h) = (rgb.width(), rgb.height());
+    let black = |x0: u32, y0: u32, x1: u32, y1: u32| (y0..y1.min(h)).all(|y| (x0..x1.min(w)).all(|x| rgb.get_pixel(x, y).0 == [0; 3]));
+    for b in boxes.iter().chain(bars) {
+        let (x0, y0, x1, y1) = crate::engines::image::pixel_box(b, w as f64, h as f64);
+        if !black(x0, y0, x1, y1) {
             return Ok(Some(BARE_BOX));
+        }
+    }
+    let sheet = sheet(source)?;
+    let asked: Vec<Rect> = boxes.iter().map(|b| [b[0], b[1], b[0] + b[2], b[1] + b[3]]).collect();
+    for l in sheet.letters.iter().filter(|l| asked.iter().any(|b| ink_touched(&l.ink, b, sheet.size))) {
+        let inner = |v: f64, most: u32, more: f64| (v * most as f64 + more).clamp(0.0, most as f64) as u32;
+        if !black(inner(l.ink[0], w, 2.0), inner(l.ink[1], h, 2.0), inner(l.ink[2], w, -1.0), inner(l.ink[3], h, -1.0)) {
+            return Ok(Some(TIPS));
         }
     }
     Ok(None)
@@ -726,7 +735,10 @@ impl<'a> Gate<'a> {
             self.clock.check()?;
             let page = page_of(&pdf, p.index)?;
             let wrong = match &p.way {
-                Way::Picture { burnt } => picture_page(&page, &p.boxes, *burnt)?,
+                Way::Picture { burnt, bars } => {
+                    let own = if *burnt { Some(page_of(&source, p.index)?) } else { None };
+                    picture_page(&page, &p.boxes, bars, own.as_ref())?
+                }
                 Way::Text { kept } => {
                     if let std::collections::btree_map::Entry::Vacant(e) = self.seen.entry(p.index) {
                         let (own, written) = (page_of(&source, p.index)?, page_of(&flat, p.index)?);

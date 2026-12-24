@@ -88,11 +88,11 @@ fn saved(mut doc: Document) -> Vec<u8> {
 fn a_page_that_is_a_picture_holds_one_picture_with_black_boxes() {
     let src = made(LINE);
     let b = name_box();
-    assert_eq!(look(&src, &saved(as_picture(&src, &[b])), b, Way::Picture { burnt: true }), None);
-    assert_eq!(look(&src, &saved(as_picture(&src, &[])), b, Way::Picture { burnt: true }), Some(gate::BARE_BOX));
-    assert_eq!(look(&src, &src, b, Way::Picture { burnt: true }), Some(gate::NOT_ALONE));
+    assert_eq!(look(&src, &saved(as_picture(&src, &[b])), b, Way::Picture { burnt: true, bars: Vec::new() }), None);
+    assert_eq!(look(&src, &saved(as_picture(&src, &[])), b, Way::Picture { burnt: true, bars: Vec::new() }), Some(gate::BARE_BOX));
+    assert_eq!(look(&src, &src, b, Way::Picture { burnt: true, bars: Vec::new() }), Some(gate::NOT_ALONE));
     let half = [b[0], b[1], b[2] * 0.5, b[3]];
-    assert_eq!(look(&src, &saved(as_picture(&src, &[half])), b, Way::Picture { burnt: true }), Some(gate::BARE_BOX));
+    assert_eq!(look(&src, &saved(as_picture(&src, &[half])), b, Way::Picture { burnt: true, bars: Vec::new() }), Some(gate::BARE_BOX));
 }
 
 fn pages_of(n: usize) -> Vec<u8> {
@@ -134,7 +134,7 @@ fn a_page_size_that_cannot_be_read_surely_is_refused_or_makes_a_picture() {
             Err(e) => assert!(e.to_string().contains("read in two ways"), "{size}: {e}"),
             Ok(pdf) => {
                 assert_eq!(super::tests::pdfium_text(&pdf).trim(), "", "{size}");
-                let page = gate::Page { index: 0, boxes: vec![name_box()], way: gate::Way::Picture { burnt: true } };
+                let page = gate::Page { index: 0, boxes: vec![name_box()], way: gate::Way::Picture { burnt: true, bars: Vec::new() } };
                 assert!(gate::Gate::new(&odd, &odd, Default::default()).look(&pdf, &[page]).unwrap().is_empty(), "{size}");
             }
         }

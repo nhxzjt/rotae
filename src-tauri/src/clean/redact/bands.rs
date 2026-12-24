@@ -46,6 +46,21 @@ fn shown(pdf: &[u8], index: usize) -> Result<Shown> {
     Ok(Shown { letters, things, size })
 }
 
+fn shown_in_all(pdfs: &[&[u8]], index: usize) -> Result<Shown> {
+    let mut all: Option<Shown> = None;
+    for pdf in pdfs {
+        let s = shown(pdf, index)?;
+        match &mut all {
+            None => all = Some(s),
+            Some(a) => {
+                a.letters.extend(s.letters);
+                a.things.extend(s.things);
+            }
+        }
+    }
+    all.ok_or_else(|| anyhow::anyhow!(super::UNREAD))
+}
+
 fn is_touched(b: &Rect, l: &Seen) -> bool {
     gate::ink_touched(&l.ink, b, (1.0, 1.0)) || covers_enough(&l.whole, b)
 }
@@ -108,8 +123,8 @@ fn share(r: &Rect, size: (f64, f64)) -> [f64; 4] {
     [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
 }
 
-pub fn over_lines(pdf: &[u8], index: usize, asked: &[[f64; 4]], bands: &[[f64; 4]], ways: &[Way]) -> Result<Vec<[f64; 4]>> {
-    let s = shown(pdf, index)?;
+pub fn over_lines(pdfs: &[&[u8]], index: usize, asked: &[[f64; 4]], bands: &[[f64; 4]], ways: &[Way]) -> Result<Vec<[f64; 4]>> {
+    let s = shown_in_all(pdfs, index)?;
     let points = |b: &[f64; 4]| [b[0] * s.size.0, b[1] * s.size.1, (b[0] + b[2]) * s.size.0, (b[1] + b[3]) * s.size.1];
     let mut out = asked.to_vec();
     for ((b, band), way) in asked.iter().zip(bands).zip(ways) {
@@ -125,8 +140,8 @@ pub fn over_lines(pdf: &[u8], index: usize, asked: &[[f64; 4]], bands: &[[f64; 4
     Ok(out)
 }
 
-pub fn over_letters(pdf: &[u8], index: usize, asked: &[[f64; 4]]) -> Result<Vec<[f64; 4]>> {
-    let s = shown(pdf, index)?;
+pub fn over_letters(pdfs: &[&[u8]], index: usize, asked: &[[f64; 4]]) -> Result<Vec<[f64; 4]>> {
+    let s = shown_in_all(pdfs, index)?;
     let mut out = asked.to_vec();
     for b in asked {
         let b = [b[0] * s.size.0, b[1] * s.size.1, (b[0] + b[2]) * s.size.0, (b[1] + b[3]) * s.size.1];

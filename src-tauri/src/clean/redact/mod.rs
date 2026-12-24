@@ -1170,7 +1170,7 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                     }
                     to_picture(&mut doc, pid, &bytes, r.page, &[])?;
                     laid.insert(r.page, render_grey(&bytes, r.page)?);
-                    gated.push(gate::Page { index: r.page, boxes: drawn[&r.page].clone(), way: gate::Way::Picture { burnt: false } });
+                    gated.push(gate::Page { index: r.page, boxes: drawn[&r.page].clone(), way: gate::Way::Picture { burnt: false, bars: Vec::new() } });
                     done.push(PageOutcome {
                         page: r.page + 1,
                         kind: Kind::Picture { reason: format!("{why}; the picture shows the page as laid out again, with the covered letters gone") },
@@ -1195,15 +1195,15 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                 Err(reason) => {
                     let scan = ["a picture or a form", "a picture inside", "a gradient"].iter().any(|p| reason.starts_with(p));
                     let boxes = &drawn[&r.page];
-                    let exact = || bands::over_letters(&flat_bytes, r.page, boxes);
+                    let exact = || bands::over_letters(&[&flat_bytes, d], r.page, boxes);
                     let (rects, said) = match lines.get(&r.page) {
                         Some((w, _)) if r.whole_lines && w.contains(&Way::Mixed) => (r.rects.clone(), "; letters under a box run in more than one way, so the whole page is covered"),
-                        Some((w, over)) if r.whole_lines => (bands::over_lines(&flat_bytes, r.page, boxes, over, w)?, "; the lines with a covered text are covered whole"),
+                        Some((w, over)) if r.whole_lines => (bands::over_lines(&[&flat_bytes, d], r.page, boxes, over, w)?, "; the lines with a covered text are covered whole"),
                         _ if scan => (exact()?, "; the box is drawn exactly as asked, so the length of what was covered can be seen (Cover whole lines hides it)"),
                         Some((w, _)) if w.contains(&Way::Mixed) => {
                             (exact()?, "; letters under a box run in more than one way: the box is drawn exactly as asked, so the length of what was covered can be seen (Cover whole lines hides it)")
                         }
-                        Some((w, over)) => (bands::over_lines(&flat_bytes, r.page, boxes, over, w)?, "; the lines with a covered text are covered whole"),
+                        Some((w, over)) => (bands::over_lines(&[&flat_bytes, d], r.page, boxes, over, w)?, "; the lines with a covered text are covered whole"),
                         None => (exact()?, ""),
                     };
                     touched.extend(lists::fonts_of(&base, pid));
@@ -1212,7 +1212,7 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                     let like = same_outside(&render_grey(d, r.page)?, &render_grey(&flat_bytes, r.page)?, &rects);
                     let burnt: Vec<[f64; 4]> = rects.iter().chain(boxes).copied().collect();
                     to_picture(&mut doc, pid, if like { &flat_bytes } else { d }, r.page, &burnt)?;
-                    gated.push(gate::Page { index: r.page, boxes: burnt, way: gate::Way::Picture { burnt: true } });
+                    gated.push(gate::Page { index: r.page, boxes: boxes.clone(), way: gate::Way::Picture { burnt: true, bars: rects } });
                     done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason: format!("{reason}{said}") } });
                 }
             }
@@ -1224,7 +1224,7 @@ fn covered_copy(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
             clock.check()?;
             let Some(&pid) = pages.get(&(*page as u32 + 1)) else { continue };
             to_picture(&mut doc, pid, d, *page, &[])?;
-            gated.push(gate::Page { index: *page, boxes: Vec::new(), way: gate::Way::Picture { burnt: false } });
+            gated.push(gate::Page { index: *page, boxes: Vec::new(), way: gate::Way::Picture { burnt: false, bars: Vec::new() } });
             done.push(PageOutcome { page: page + 1, kind: Kind::Picture { reason: format!("{why}; there is no box on this page") } });
         }
         let mut removed: Vec<String> = gone.iter().map(|g| g.to_string()).collect();

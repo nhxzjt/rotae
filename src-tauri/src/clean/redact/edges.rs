@@ -68,18 +68,23 @@ fn greys(pdf: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<u8> {
 
 #[test]
 fn a_low_box_on_a_page_that_becomes_a_picture_hides_the_tops_and_the_tails_too() {
-    let src = {
+    let made = |content: String| {
         let mut m = Maker::new();
-        m.page(&format!("BT /F1 24 Tf 72 700 Td (The Philby paper) Tj ET {CURVE}"), Dictionary::new());
+        m.page(&content, Dictionary::new());
         m.save(Dictionary::new())
     };
+    let plain = made(format!("BT /F1 24 Tf 72 700 Td (The Philby paper) Tj ET {CURVE}"));
+    let mut no_length = made("BT /F1 24 Tf 72 700 Td (The Philby paper) Tj ET".into());
+    while let Some(at) = no_length.windows(7).position(|w| w == b"/Length") {
+        no_length[at + 1..at + 7].copy_from_slice(b"Lentgh");
+    }
     let x = 72.0 + hw("The ", 24.0);
     let right = x + hw("Philby", 24.0);
-    for whole in [false, true] {
+    for (src, whole) in [(&plain, false), (&plain, true), (&no_length, false), (&no_length, true)] {
         let page = crate::clean::CoverPage { page: 0, rects: vec![frac(x, 700.0, right, 712.0)] };
-        let o = super::beside::try_whole_way("low-box", &src, vec![page], whole).unwrap();
+        let o = super::beside::try_whole_way("low-box", src, vec![page], whole).unwrap();
         assert!(o.is_picture(), "{:?}", o.kinds());
-        assert!(greys(&src, x, 695.0, right, 717.0).iter().any(|v| *v > 200));
+        assert!(greys(src, x, 695.0, right, 717.0).iter().any(|v| *v > 200));
         assert_eq!(greys(&o.pdf, x, 695.0, right, 717.0).iter().max(), Some(&0));
     }
 }
