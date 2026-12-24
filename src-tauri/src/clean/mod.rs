@@ -425,7 +425,9 @@ pub fn run_action(paths: &[PathBuf], action: &crate::engines::Action, progress: 
     let done = clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes, pages: pages.clone(), whole_lines: *whole_lines })?;
     let n = done.removed.len();
     if n == 0 {
-        crate::engines::note("Nothing to remove: the file gave nothing away that Clean can find");
+        if done.covered.is_none() {
+            crate::engines::note("Nothing to remove: the file gave nothing away that Clean can find");
+        }
     } else {
         let names: Vec<_> = done.removed.iter().take(3).map(|x| x.label.split(" (").next().unwrap_or("").to_string()).collect();
         crate::engines::note(&format!("Removed {n}: {}{}", names.join(", "), if n > 3 { ", ..." } else { "" }));
