@@ -423,6 +423,7 @@ export const flows = [
       assert.deepEqual(a.boxes, []);
       assert.deepEqual(a.pages, [{ page: 0, rects: [[0.35, 0.4, 0.3, 0.2]] }, { page: 1, rects: [[0.1, 0.2, 0.15, 0.02]] }]);
       assert.equal(a.whole_lines, true);
+      assert.equal(a.every_page, undefined);
       assert.deepEqual((await p.calls('clean_elsewhere')).at(-1)[1].pages, [], 'a search that still runs is stopped before the copy is made');
     },
   },
@@ -452,6 +453,21 @@ export const flows = [
       await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Add an area').click()`);
       await p.waitFor(`document.body.textContent.includes('The search for other places failed. Look at the other pages yourself.')`);
       assert.match(await p.eval(`document.querySelector('.elsewhere').textContent`), /this PDF could not be read/);
+    },
+  },
+  {
+    name: 'editor: Clean turns every page into a picture when asked, with no area drawn',
+    path: `/editor.html?path=${encodeURIComponent(pdf)}&tool=clean`,
+    size: [1000, 720],
+    async run(p, assert) {
+      await p.waitFor(`document.getElementById('everypage')`);
+      assert.equal(await p.eval(`document.getElementById('everypage').checked`), false);
+      await p.click('#everypage');
+      await p.click('#save');
+      await p.waitFor(`window.__calls.some(c => c[0] === 'run_action')`);
+      const a = (await p.calls('run_action'))[0][1].action;
+      assert.equal(a.every_page, true);
+      assert.equal(a.pages, undefined);
     },
   },
   {

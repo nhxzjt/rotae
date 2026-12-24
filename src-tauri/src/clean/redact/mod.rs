@@ -1023,6 +1023,10 @@ fn redact_through(d: &[u8], req: &[Request], text: bool, back: burnt::Back) -> R
     if text { covered_copy(d, req) } else { burnt::copy(d, req, back) }.map_err(|e| said(e, UNREAD))
 }
 
+pub fn page_count(d: &[u8]) -> Result<usize> {
+    Ok(gate::open(d)?.pages().len() as usize)
+}
+
 const UNREAD: &str = "this PDF could not be read to its end, so no copy was made";
 const UNCHECKED: &str = "the copy could not be checked, so none was written";
 const UNSAVED: &str = "the copy could not be saved; the folder may be full or protected";

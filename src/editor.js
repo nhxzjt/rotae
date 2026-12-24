@@ -423,6 +423,7 @@ function clean() {
   // PDF: one page at a time, the switch for whole lines, and the other places where a covered word stands
   const pageSel = h('select', { 'aria-label': 'Page', onchange: (e) => showPage(+e.target.value) });
   const whole = h('input', { type: 'checkbox', id: 'wholelines' });
+  const every = h('input', { type: 'checkbox', id: 'everypage' });
   const more = h('div', { class: 'elsewhere' });
   const onPages = (list_) => list_.reduce((all, x) => {
     const at = all.find((p) => p.page === x.page);
@@ -548,6 +549,7 @@ function clean() {
       ? [
           group('Areas to cover', pageSel, count, h('p', {}, 'Drag on the page over what to cover, or press the button. A page with an area becomes a picture in the copy, and so does a page that shares something under an area with it: their words cannot be searched any more. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, more),
           group('Length', h('label', { class: 'row' }, whole, ' Cover whole lines'), h('p', {}, 'A black bar is as wide as what it covers, so the space it takes shows. Choose this when somebody could guess from a short list of names: the bar then goes from edge to edge of the page.')),
+          group('Whole file', h('label', { class: 'row' }, every, ' Turn every page into a picture'), h('p', {}, 'The safest choice: nothing of the old file is left in the copy but what can be seen. No page can be searched or copied from any more.')),
         ]
       : frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
   );
@@ -561,6 +563,7 @@ function clean() {
         remove_notes: notesBox.checked && !notesRow.hidden,
         boxes: isPdf ? [] : boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
         ...(isPdf && boxes.length ? { pages: onPages(boxes), whole_lines: whole.checked } : {}),
+        ...(isPdf && every.checked ? { every_page: true } : {}),
       },
       title: 'Cleaning',
     };

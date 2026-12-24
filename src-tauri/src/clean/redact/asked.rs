@@ -351,6 +351,32 @@ fn a_file_that_covering_refuses_is_refused_by_the_search_at_once() {
     assert_eq!(refused, "this PDF has too many drawing instructions for Clean to cover parts of it safely, so no copy was made");
 }
 
+fn made_whole(pdf: &[u8], pages: Vec<CoverPage>) -> super::beside::Copy {
+    let d = crate::testdir::TestDir::new(&format!("asked-every-{}", pages.len()));
+    let src = d.join("a.pdf");
+    std::fs::write(&src, pdf).unwrap();
+    let done = crate::clean::clean(&src, &crate::clean::Options { pages, every_page: true, ..Default::default() }).unwrap();
+    super::beside::Copy { pdf: std::fs::read(&done.output).unwrap(), done }
+}
+
+#[test]
+fn every_page_becomes_a_picture_when_it_is_chosen() {
+    let mut m = Maker::new();
+    m.page(&say(NAME), Dictionary::new());
+    m.page(&line("nothing private"), Dictionary::new());
+    m.page(&line("nothing at all"), Dictionary::new());
+    let pdf = m.save(Dictionary::new());
+    for pages in [vec![CoverPage { page: 0, rects: over_word(NAME) }], vec![]] {
+        let n = pages.len();
+        let c = made_whole(&pdf, pages);
+        assert!((1..=3).all(|p| look_of(&c, p) == Picture), "{:?}", c.kinds());
+        assert_eq!(super::tests::pdfium_text(&c.pdf).trim(), "", "{n}");
+        assert!(!super::tests::has(&super::tests::unpack(&c.pdf), b"/Font"), "{n}");
+        let said = told(&c);
+        assert!(said.contains(if n > 0 { "Page(s) 2, 3 became a picture: you chose" } else { "Page(s) 1, 2, 3 became a picture: you chose" }), "{said}");
+    }
+}
+
 #[test]
 fn a_page_that_shares_something_is_named_as_one_to_look_at() {
     let mut m = Maker::new();

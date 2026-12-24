@@ -81,6 +81,8 @@ pub struct Options {
     /// PDF: cover the whole line of every area.
     #[serde(default)]
     pub whole_lines: bool,
+    #[serde(default)]
+    pub every_page: bool,
 }
 
 const COVERED_PAGES_STAY_TEXT: bool = false;
@@ -324,9 +326,13 @@ fn clean_as(p: &Path, o: &Options, text: bool) -> Result<Done> {
     }
     let o = &o;
     // areas of a PDF: the copy is written and checked over there, and it is never written over a file that exists
-    let on_pages = ext(p) == "pdf" && o.pages.iter().any(|g| !g.rects.is_empty());
-    let req: Vec<redact::Request> =
+    let every_page = o.every_page && ext(p) == "pdf";
+    let on_pages = ext(p) == "pdf" && o.pages.iter().any(|g| !g.rects.is_empty()) || every_page;
+    let mut req: Vec<redact::Request> =
         o.pages.iter().filter(|g| on_pages && !g.rects.is_empty()).map(|g| redact::Request { page: g.page, rects: g.rects.clone(), whole_lines: o.whole_lines }).collect();
+    if every_page {
+        req.extend((0..redact::page_count(&load(p)?)?).map(|page| redact::Request { page, rects: Vec::new(), whole_lines: false }));
+    }
     let pages_covered = if on_pages { Some(redact::redact_to_file(p, &out, &req, text)?) } else { None };
     let result = (|| -> Result<()> {
         if on_pages {
@@ -431,7 +437,7 @@ mod tests;
 /// The Clean action of the wheel on one file: a copy that was read again and gives away none of what it was asked to
 /// remove, and a note of what went and what stays.
 pub fn run_action(paths: &[PathBuf], action: &crate::engines::Action, progress: crate::engines::Progress) -> Result<Vec<PathBuf>> {
-    let crate::engines::Action::Clean { remove_credentials, boxes, keep_markup, remove_notes, pages, whole_lines } = action else { bail!("not a Clean action") };
+    let crate::engines::Action::Clean { remove_credentials, boxes, keep_markup, remove_notes, pages, whole_lines, every_page } = action else { bail!("not a Clean action") };
     let (remove_credentials, keep_markup, remove_notes) = (*remove_credentials, *keep_markup, *remove_notes);
     let [src] = paths else { bail!("expected one file") };
     if !supported(src) {
@@ -442,7 +448,7 @@ pub fn run_action(paths: &[PathBuf], action: &crate::engines::Action, progress: 
         bail!("Clean does not know this kind of file yet");
     }
     let done =
-        clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes, pages: pages.clone(), whole_lines: *whole_lines })?;
+        clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes, pages: pages.clone(), whole_lines: *whole_lines, every_page: *every_page })?;
     let n = done.removed.len();
     if n == 0 {
         if done.covered.is_none() {

@@ -12,6 +12,7 @@ const UNFIT: &str = "a font that a covered page uses too could not be cut down t
 const DARK: &str = "it could not be read to its end";
 const LOOK: &str = "a comment or a form field on it has a look that cannot be read";
 const NAMED: &str = "a name inside it holds a covered word";
+const CHOSEN: &str = "you chose to turn every page into a picture";
 const LOOK_THERE: &str = "what you covered may still be seen here, so look at this page in the copy and cover it there too";
 const LOOK_ELSEWHERE: &str =
     "The same picture or drawing on another page is only recognised when it is stored the same way or has the same dots, so look at the other pages before you pass the copy on";
@@ -55,6 +56,7 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
     let mut base = opened(d)?;
     let locked = base.was_encrypted();
     let asked: Vec<Request> = merged(req).into_iter().filter(|r| !r.rects.is_empty()).collect();
+    let chosen: BTreeSet<usize> = req.iter().filter(|r| r.rects.is_empty()).map(|r| r.page).collect();
     let pages = base.get_pages();
     let id_of = |index: usize| pages.get(&(index as u32 + 1)).copied();
     if let Some(r) = asked.iter().find(|r| id_of(r.page).is_none()) {
@@ -104,6 +106,9 @@ pub fn copy(d: &[u8], req: &[Request], back: Back) -> Result<Outcome> {
     for p in hidden::inside_of(&base, &wanted, |p| boxes.contains_key(&p) || extra.contains_key(&p), clock)? {
         extra.insert(p, INSIDE);
     }
+    chosen.iter().filter(|p| id_of(**p).is_some()).for_each(|p| {
+        extra.entry(*p).or_insert(CHOSEN);
+    });
     extra.retain(|p, _| !boxes.contains_key(p));
 
     let original = gate::open(d)?;

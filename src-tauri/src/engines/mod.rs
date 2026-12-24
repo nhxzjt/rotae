@@ -72,6 +72,8 @@ pub enum Action {
         /// PDF: cover the whole line of every area, so that the length of what stood there cannot be told.
         #[serde(default)]
         whole_lines: bool,
+        #[serde(default)]
+        every_page: bool,
     },
     ExtractAudio {
         to: String,
