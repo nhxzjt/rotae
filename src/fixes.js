@@ -70,6 +70,7 @@ const RULES = [
   [/took too long to read this picture/i, () => ({ why: 'Windows took too long to open this picture.', how: 'If it is in OneDrive, make it available offline first, then try again.' })],
   [/settings file was busy/i, () => ({ why: 'The settings file was busy when Rotae started, so changes can’t be saved right now.', how: 'Quit Rotae from the tray and open it again.' })],
   [/couldn't protect the key/i, () => ({ why: 'Windows couldn’t protect the key, so it wasn’t saved.', how: 'Try again; if it keeps failing, restart Windows.' })],
+  [/\bClean\b|\b(?:no|the|clean) copy\b|none was written|^this (?:PDF|Office file) |^a part of this file|^not an Office file|^(?:not a|damaged) (?:JPEG|PNG|WebP) picture|^FFmpeg could not read this file|^the file is not a JPEG|^the clean PDF|^a box has no usable size|^a page |^the page .+ is not in the file/, () => ({ why: 'Rotae did not make a copy, and your file was not changed.', how: 'The reason stands above.' })],
   [/none of these could be uploaded/i, () => ({ why: 'Only files can be uploaded, and none were selected.', how: 'Select files (not folders), then try again.' })],
 ];
 
