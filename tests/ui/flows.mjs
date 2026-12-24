@@ -235,6 +235,26 @@ export const flows = [
     },
   },
   {
+    name: 'toast: what became of a covered PDF can be read to its end',
+    path: '/toast.html',
+    size: [420, 320],
+    async run(p, assert) {
+      const said = [
+        'Removed 2: Author, Title',
+        'Page(s) 1, 3 became a picture: there is a box on it',
+        'Page(s) 2 became a picture: it shares something with a covered page that lies under a box',
+        'The words on a page that is a picture cannot be searched or copied any more',
+        'A black bar is as wide as what it covers, so the space it takes shows; "Cover whole lines" hides that too',
+      ];
+      await p.emit('job', { id: 4, title: 'Clean', state: 'done', percent: 1, done: 1, total: 1, outputs: [png], note: said.join('\n') });
+      await p.waitFor(`document.body.classList.contains('told')`);
+      assert.equal(await p.text('#count'), said.join('\n'));
+      const seen = await p.eval(`(() => { const c = document.querySelector('#count').parentElement; const s = getComputedStyle(c); return [s.whiteSpace, s.overflowY, c.scrollWidth <= c.clientWidth, c.clientHeight > 100]; })()`);
+      assert.deepEqual(seen, ['pre-line', 'auto', true, true]);
+      await p.waitFor(`window.__calls.some(c => c[0] === 'toast_height' && c[1].height > 200)`);
+    },
+  },
+  {
     name: 'toast: a failure explains why and how',
     path: '/toast.html',
     size: [420, 320],
@@ -387,7 +407,7 @@ export const flows = [
       assert.match(await p.eval(`document.querySelector('.overview').textContent`), /on page 1.*on page 2/);
       await p.eval(`${pick}.value = '1', ${pick}.dispatchEvent(new Event('change'))`);
       assert.deepEqual(await p.eval(`[...document.querySelectorAll('.cover-box')].map((b) => b.hidden)`), [true, false]);
-      assert.match(await p.eval(`document.body.textContent`), /Choose this when somebody could guess from a short list of names\. Otherwise the length of a covered word can still be estimated\./);
+      assert.match(await p.eval(`document.body.textContent`), /A black bar is as wide as what it covers, so the space it takes shows\. Choose this when somebody could guess from a short list of names/);
       assert.equal(await p.eval(`document.getElementById('wholelines').checked`), false);
       await p.click('#wholelines');
       await p.click('#save');
@@ -406,7 +426,7 @@ export const flows = [
     size: [1000, 720],
     async run(p, assert) {
       await p.waitFor(`document.body.textContent.includes('Che cả dòng')`);
-      assert.match(await p.eval(`document.body.textContent`), /Nếu không, vẫn có thể ước lượng được độ dài của chữ đã che\./);
+      assert.match(await p.eval(`document.body.textContent`), /Dải đen rộng bằng phần nó che nên vẫn thấy khoảng trống đó\./);
     },
   },
   {

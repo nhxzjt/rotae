@@ -354,9 +354,48 @@ const VI = {
   'The browser that turns text into PDF stopped without making one.': 'Trình duyệt dùng để chuyển chữ sang PDF đã dừng mà không tạo được file.',
   'Open the browser once to finish its setup, then try again.': 'Mở trình duyệt một lần để hoàn tất thiết lập rồi thử lại.',
   'Areas to cover': 'Vùng cần che', 'Add an area': 'Thêm vùng', 'Cover whole lines': 'Che cả dòng', 'Cover them too': 'Che luôn các chỗ đó',
-  'Choose this when somebody could guess from a short list of names. Otherwise the length of a covered word can still be estimated.': 'Chọn mục này khi có người có thể đoán từ một danh sách tên ngắn. Nếu không, vẫn có thể ước lượng được độ dài của chữ đã che.',
-  'Drag on the page over what to cover, or press the button. What is under an area is taken out of the copy. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.': 'Kéo trên trang để che, hoặc bấm nút. Phần nằm dưới vùng che bị lấy ra khỏi bản sao. Bấm vào một vùng để chọn: Delete để xoá, phím mũi tên để di chuyển, Alt cùng phím mũi tên hoặc kéo góc để đổi cỡ.',
+  'A black bar is as wide as what it covers, so the space it takes shows. Choose this when somebody could guess from a short list of names: the bar then goes from edge to edge of the page.': 'Dải đen rộng bằng phần nó che nên vẫn thấy khoảng trống đó. Chọn mục này khi có người có thể đoán từ một danh sách tên ngắn: dải đen khi đó kéo từ mép này sang mép kia của trang.',
+  'Drag on the page over what to cover, or press the button. A page with an area becomes a picture in the copy, and so does a page that shares something under an area with it: their words cannot be searched any more. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.': 'Kéo trên trang để che, hoặc bấm nút. Trang có vùng che sẽ thành ảnh trong bản sao, trang khác dùng chung với nó một phần nằm dưới vùng che cũng vậy: chữ trên đó không tìm kiếm được nữa. Bấm vào một vùng để chọn: Delete để xoá, phím mũi tên để di chuyển, Alt cùng phím mũi tên hoặc kéo góc để đổi cỡ.',
   'A covered word stands at 1 other place without a box.': 'Một chữ đã che còn nằm ở 1 chỗ khác chưa che.',
+  'there is a box on it': 'trang này có vùng che',
+  'it shares something with a covered page that lies under a box': 'trang này dùng chung với trang bị che một phần nằm dưới vùng che',
+  'a covered word stands on it where nobody can see it': 'trên trang có chữ đã che nằm ở chỗ không ai nhìn thấy',
+  'a font that a covered page uses too could not be cut down to the letters that are still shown': 'phông chữ dùng chung với trang bị che không cắt gọn được xuống còn các chữ đang hiện',
+  'it could not be read to its end': 'không đọc được hết trang này',
+  'a comment or a form field on it has a look that cannot be read': 'trên trang có ghi chú hoặc ô biểu mẫu mà hình của nó không đọc được',
+  'a name inside it holds a covered word': 'một tên nằm bên trong trang có chứa chữ đã che',
+  'its links could not be kept as they were': 'không giữ nguyên được các liên kết của trang',
+  'it would not have looked and read as before': 'trang sẽ không còn hiện và đọc như trước',
+  'The words on a page that is a picture cannot be searched or copied any more': 'Chữ trên trang đã thành ảnh không tìm kiếm hay sao chép được nữa',
+  'A black bar is as wide as what it covers, so the space it takes shows; "Cover whole lines" hides that too': 'Dải đen rộng bằng phần nó che nên vẫn thấy khoảng trống đó; "Che cả dòng" giấu luôn điều này',
+  'The password against printing or copying is not in the copy': 'Mật khẩu chặn in hoặc sao chép không còn trong bản sao',
+  'the links are gone, because the page is a picture': 'không còn liên kết vì trang đã thành ảnh',
+  'a link with a covered word in its address is gone': 'đã bỏ liên kết có chữ đã che trong địa chỉ',
+  'a link that leads to another file, to a program or nowhere is gone': 'đã bỏ liên kết dẫn tới file khác, tới chương trình hoặc không dẫn tới đâu',
+  'a marking (highlight, underline) on a line with a covered text': 'phần đánh dấu trên dòng có chữ đã che',
+  'an XFA form': 'biểu mẫu XFA',
+  'article threads': 'các luồng bài viết',
+  'named destinations': 'các đích đến có tên',
+  'scripts': 'các đoạn script',
+  'the XMP metadata': 'siêu dữ liệu XMP',
+  'the attached files': 'các file đính kèm',
+  'the digital signature (the copy is not the signed file any more)': 'chữ ký số (bản sao không còn là file đã ký)',
+  'the form fields': 'các ô biểu mẫu',
+  'the list of layers': 'danh sách lớp',
+  'the lists of names': 'các danh sách tên',
+  'the names of the pages (the pages are counted from 1)': 'tên của các trang (trang được đếm từ 1)',
+  'the outline (bookmarks)': 'dấu trang',
+  'the small signs of notes': 'các biểu tượng ghi chú',
+  'the structure of the document (tags)': 'cấu trúc tài liệu (thẻ)',
+  'what happens when the file is opened or closed': 'việc chạy khi mở hoặc đóng file',
+  'what happens when a page is opened or closed': 'việc chạy khi mở hoặc đóng một trang',
+  'what stood in layers that are switched off': 'phần nằm trong các lớp đang tắt',
+  'small pictures of the pages': 'ảnh nhỏ của các trang',
+  'the form fields (what they show is part of the page now)': 'các ô biểu mẫu (nội dung đang hiện đã thành một phần của trang)',
+  'files attached to a page': 'các file đính kèm vào trang',
+  'sounds, films and other media': 'âm thanh, phim và nội dung đa phương tiện',
+  'the comments and markings (what is seen of them is part of the page now)': 'ghi chú và đánh dấu (phần nhìn thấy đã thành một phần của trang)',
+  'the document information (title, author, dates)': 'thông tin tài liệu (tiêu đề, tác giả, ngày)',
 };
 
 // Titles with numbers or names in them.
@@ -379,6 +418,9 @@ const RULES = [
   [/^used (\d+)×$/, 'đã dùng $1 lần'], [/^(\d+) files$/, '$1 file'], [/^every (\d+)s$/, 'mỗi $1 giây'], [/^(\d+)s each$/, '$1 giây/ảnh'],
   [/^(\d+) pages?$/, '$1 trang'], [/^(\d+) areas?$/, '$1 vùng'], [/^(.+) kept of (.+)$/, 'giữ $1/$2'],
   [/^Version (.+)$/, 'Phiên bản $1'], [/^Installing (.+)…$/, 'Đang cài $1…'], [/^(\d+) items$/, '$1 mục'], [/^Page (\d+)$/, 'Trang $1'],
+  [/^Page\(s\) ([\d, ]+) became a picture: (.+)$/, (_, pages, why) => `Trang ${pages} đã thành ảnh: ${t(why)}`],
+  [/^Page\(s\) ([\d, ]+): (.+)$/, (_, pages, what) => `Trang ${pages}: ${t(what)}`],
+  [/^Not in the copy: (.+)$/, (_, all) => `Không có trong bản sao: ${all.split('; ').map(t).join('; ')}`],
   [/^Covered words stand at (\d+) other places without a box\.$/, 'Các chữ đã che còn nằm ở $1 chỗ khác chưa che.'],
 ];
 
@@ -386,6 +428,7 @@ let on = false;
 
 export function t(s) {
   if (!on || !s) return s;
+  if (s.includes('\n')) return s.split('\n').map(t).join('\n');
   const k = s.trim();
   // function replacements: a "$&" in a file name must stay as it is
   if (VI[k]) return s.replace(k, () => VI[k]);

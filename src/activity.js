@@ -76,7 +76,7 @@ function job(r) {
       {},
       h('h3', {}, h('span', {}, bad ? r.title : doneTitle(r.title)), bad && ', ', bad && h('span', {}, r.state === 'partial' ? 'partly failed' : 'failed')),
       h('p', { title: [...r.files, ...r.outputs].join('\n'), translate: 'no' }, names(made ? r.outputs : r.files)),
-      h('p', {}, h('span', {}, ago(r.time)), r.note && ' · ', r.note && h('span', {}, r.note)),
+      h('p', { class: r.note?.includes('\n') ? 'told' : '' }, h('span', {}, ago(r.time)), r.note && ' · ', r.note && h('span', {}, r.note)),
     ),
     h(
       'div',

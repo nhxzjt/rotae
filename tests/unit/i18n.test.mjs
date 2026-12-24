@@ -28,6 +28,29 @@ test('Vietnamese: rules, ellipsis, breadcrumbs and "$" in names', () => {
   setLanguage('en');
 });
 
+test('Vietnamese: what became of a covered PDF, line by line', () => {
+  setLanguage('vi');
+  const said = [
+    'Page(s) 1, 3 became a picture: there is a box on it',
+    'Page(s) 2 became a picture: it shares something with a covered page that lies under a box',
+    'The words on a page that is a picture cannot be searched or copied any more',
+    'A black bar is as wide as what it covers, so the space it takes shows; "Cover whole lines" hides that too',
+    'The password against printing or copying is not in the copy',
+    'Page(s) 1: the links are gone, because the page is a picture',
+    'Not in the copy: the outline (bookmarks); the document information (title, author, dates)',
+  ];
+  assert.deepEqual(t(said.join('\n')).split('\n'), [
+    'Trang 1, 3 đã thành ảnh: trang này có vùng che',
+    'Trang 2 đã thành ảnh: trang này dùng chung với trang bị che một phần nằm dưới vùng che',
+    'Chữ trên trang đã thành ảnh không tìm kiếm hay sao chép được nữa',
+    'Dải đen rộng bằng phần nó che nên vẫn thấy khoảng trống đó; "Che cả dòng" giấu luôn điều này',
+    'Mật khẩu chặn in hoặc sao chép không còn trong bản sao',
+    'Trang 1: không còn liên kết vì trang đã thành ảnh',
+    'Không có trong bản sao: dấu trang; thông tin tài liệu (tiêu đề, tác giả, ngày)',
+  ]);
+  setLanguage('en');
+});
+
 test('Vietnamese labels of every wheel action stay translated', () => {
   setLanguage('vi');
   const labels = new Set();

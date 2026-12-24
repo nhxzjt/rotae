@@ -344,6 +344,9 @@ main > .job + .job {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.job p.told {
+  white-space: pre-line;
+}
 .job.failed h3 {
   color: var(--bad);
 }

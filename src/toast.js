@@ -38,6 +38,7 @@ function render(u) {
   // results without files (hash copied, signature status…) are shown as a note
   const made = u.state === 'done' && u.outputs.length > 0;
   if (made && u.note && !u.error) $('count').textContent = u.note;
+  document.body.classList.toggle('told', hasMuchToSay(u));
   const msg = u.error || (made ? '' : u.note) || '';
   $('error').hidden = !msg;
   $('error').textContent = msg;
@@ -45,6 +46,8 @@ function render(u) {
   if (u.note && !u.outputs.length && u.state === 'done') $('count').textContent = 'done';
   showFailure(u);
 }
+
+const hasMuchToSay = (u) => u?.state === 'done' && !u.error && u.outputs.length > 0 && !!u.note?.includes('\n');
 
 // what stands inside the ring: the new file, the program itself (null), or nothing yet ('')
 let inside;
@@ -79,7 +82,7 @@ function fitHeight() {
   c.style.height = 'auto';
   const px = Math.ceil(c.offsetHeight) + 20;
   c.style.height = '';
-  setHeight(document.body.classList.contains('failed') ? px : 124);
+  setHeight(document.body.matches('.failed, .told') ? px : 124);
 }
 
 // --- failures: stay on screen with what happened and how to fix it
@@ -184,7 +187,7 @@ listen('job', ({ payload: u }) => {
     }
     // failures wait for the user; successes slip away
     if (u.error) clearTimeout(hideTimer);
-    else scheduleHide(3500);
+    else scheduleHide(hasMuchToSay(u) ? 30000 : 3500);
   } else {
     clearTimeout(hideTimer);
   }

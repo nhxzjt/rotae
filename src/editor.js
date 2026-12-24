@@ -508,8 +508,8 @@ function clean() {
     notesRow,
     ...(isPdf
       ? [
-          group('Areas to cover', pageSel, count, h('p', {}, 'Drag on the page over what to cover, or press the button. What is under an area is taken out of the copy. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, more),
-          group('Length', h('label', { class: 'row' }, whole, ' Cover whole lines'), h('p', {}, 'Choose this when somebody could guess from a short list of names. Otherwise the length of a covered word can still be estimated.')),
+          group('Areas to cover', pageSel, count, h('p', {}, 'Drag on the page over what to cover, or press the button. A page with an area becomes a picture in the copy, and so does a page that shares something under an area with it: their words cannot be searched any more. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, more),
+          group('Length', h('label', { class: 'row' }, whole, ' Cover whole lines'), h('p', {}, 'A black bar is as wide as what it covers, so the space it takes shows. Choose this when somebody could guess from a short list of names: the bar then goes from edge to edge of the page.')),
         ]
       : frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
   );
