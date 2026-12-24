@@ -6,6 +6,7 @@
 
 #[cfg(test)]
 mod attack;
+mod bands;
 #[cfg(test)]
 mod beside;
 mod cff;
@@ -686,6 +687,14 @@ fn to_picture(doc: &mut Document, pid: ObjectId, original: &[u8], index: usize, 
     let src = pdfium.load_pdf_from_byte_slice(original, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
     let page = src.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
     let (pw, ph) = (page.width().value as f64, page.height().value as f64);
+    let same_place = src.pages().len() as usize == doc.get_pages().len() && doc.get_pages().get(&(index as u32 + 1)) == Some(&pid);
+    let same_size = visible_box(doc, pid).zip(rotation(doc, pid)).is_none_or(|(v, rot)| {
+        let (w, h) = shown_size(&v, rot);
+        (w - pw).abs() <= 0.5 && (h - ph).abs() <= 0.5
+    });
+    if !same_place || !same_size {
+        bail!("page {} could not be found again in the copy, so none was written", index + 1);
+    }
     let bmp = page.render_with_config(&PdfRenderConfig::new().scale_page_by_factor(PAGE_DPI / 72.0).set_maximum_width(9000).set_maximum_height(9000))?;
     let mut rgb = bmp.as_image()?.to_rgb8();
     let (w, h) = (rgb.width(), rgb.height());
@@ -719,7 +728,10 @@ fn to_picture(doc: &mut Document, pid: ObjectId, original: &[u8], index: usize, 
     let mut p = Dictionary::new();
     p.set("Type", "Page");
     p.set("Parent", parent);
-    p.set("MediaBox", vec![Object::Integer(0), Object::Integer(0), Object::Real(pw), Object::Real(ph)]);
+    let whole = vec![Object::Integer(0), Object::Integer(0), Object::Real(pw), Object::Real(ph)];
+    p.set("MediaBox", whole.clone());
+    p.set("CropBox", whole);
+    p.set("Rotate", 0);
     p.set("Resources", Object::Dictionary(res));
     p.set("Contents", Object::Reference(c_id));
     *doc.get_object_mut(pid)? = Object::Dictionary(p);
@@ -1134,21 +1146,23 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                 }
                 Err(reason) => {
                     let scan = ["a picture or a form", "a picture inside", "a gradient"].iter().any(|p| reason.starts_with(p));
+                    let boxes = &drawn[&r.page];
+                    let exact = || bands::over_letters(&flat_bytes, r.page, boxes);
                     let (rects, said) = match lines.get(&r.page) {
                         Some((w, _)) if r.whole_lines && w.contains(&Way::Mixed) => (r.rects.clone(), "; letters under a box run in more than one way, so the whole page is covered"),
-                        Some(_) if r.whole_lines => (r.rects.clone(), "; the lines with a covered text are covered whole"),
-                        _ if scan => (r.rects.clone(), "; the box is drawn exactly as asked, so the length of what was covered can be seen (Cover whole lines hides it)"),
+                        Some((w, over)) if r.whole_lines => (bands::over_lines(&flat_bytes, r.page, boxes, over, w)?, "; the lines with a covered text are covered whole"),
+                        _ if scan => (exact()?, "; the box is drawn exactly as asked, so the length of what was covered can be seen (Cover whole lines hides it)"),
                         Some((w, _)) if w.contains(&Way::Mixed) => {
-                            (r.rects.clone(), "; letters under a box run in more than one way: the box is drawn exactly as asked, so the length of what was covered can be seen (Cover whole lines hides it)")
+                            (exact()?, "; letters under a box run in more than one way: the box is drawn exactly as asked, so the length of what was covered can be seen (Cover whole lines hides it)")
                         }
-                        Some((_, over)) => (over.clone(), "; the lines with a covered text are covered whole"),
-                        None => (r.rects.clone(), ""),
+                        Some((w, over)) => (bands::over_lines(&flat_bytes, r.page, boxes, over, w)?, "; the lines with a covered text are covered whole"),
+                        None => (exact()?, ""),
                     };
                     touched.extend(lists::fonts_of(&base, pid));
                     // markings on the covered lines are gone from the page without its annotations; it is drawn when it
                     // looks like the original otherwise
                     let like = same_outside(&render_grey(d, r.page)?, &render_grey(&flat_bytes, r.page)?, &rects);
-                    let burnt: Vec<[f64; 4]> = rects.iter().chain(&drawn[&r.page]).copied().collect();
+                    let burnt: Vec<[f64; 4]> = rects.iter().chain(boxes).copied().collect();
                     to_picture(&mut doc, pid, if like { &flat_bytes } else { d }, r.page, &burnt)?;
                     gated.push(gate::Page { index: r.page, boxes: burnt, way: gate::Way::Picture { burnt: true } });
                     done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason: format!("{reason}{said}") } });

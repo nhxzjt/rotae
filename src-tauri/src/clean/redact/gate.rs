@@ -1,7 +1,7 @@
 use super::content::{bounds_of, inverse, mul, Mat, Rect};
 use super::{pixels, rotation, shown_size, visible_box};
 use anyhow::{anyhow, bail, Result};
-use lopdf::Document;
+use lopdf::{Document, ObjectId};
 use pdfium_render::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 
@@ -26,6 +26,7 @@ const NEAR_COLOUR: i32 = 60;
 const NEAR_BLACK: u8 = 48;
 const STRAY_PIXELS: usize = 3;
 const FORMS_DEEP: usize = 30;
+const TREE_DEEP: usize = 200;
 
 #[derive(Clone)]
 pub struct Kept {
@@ -44,11 +45,11 @@ pub struct Page {
     pub way: Way,
 }
 
-fn open(d: &[u8]) -> Result<PdfDocument<'_>> {
+pub fn open(d: &[u8]) -> Result<PdfDocument<'_>> {
     crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(d, None).map_err(|_| anyhow!("this PDF cannot be opened, so no copy was made"))
 }
 
-fn page_of<'a>(pdf: &PdfDocument<'a>, index: usize) -> Result<PdfPage<'a>> {
+pub fn page_of<'a>(pdf: &PdfDocument<'a>, index: usize) -> Result<PdfPage<'a>> {
     pdf.pages().get(index as PdfPageIndex).map_err(|_| anyhow!("page {} of this PDF cannot be opened, so no copy was made", index + 1))
 }
 
@@ -61,10 +62,32 @@ fn quarter_turns(page: &PdfPage) -> i64 {
     }
 }
 
+fn leaves(doc: &Document) -> Option<Vec<ObjectId>> {
+    fn walk(doc: &Document, id: ObjectId, above: &mut Vec<ObjectId>, out: &mut Vec<ObjectId>) -> Option<()> {
+        let Ok(kids) = doc.get_dictionary(id).ok()?.get(b"Kids") else {
+            out.push(id);
+            return Some(());
+        };
+        if above.contains(&id) || above.len() > TREE_DEEP {
+            return None;
+        }
+        above.push(id);
+        for kid in doc.dereference(kids).ok()?.1.as_array().ok()? {
+            walk(doc, kid.as_reference().ok()?, above, out)?;
+        }
+        above.pop();
+        Some(())
+    }
+    let root = doc.catalog().ok()?.get(b"Pages").ok()?.as_reference().ok()?;
+    let mut out = Vec::new();
+    walk(doc, root, &mut Vec::new(), &mut out)?;
+    Some(out)
+}
+
 pub fn same_reading(d: &[u8], doc: &Document) -> Result<()> {
     let pdf = open(d)?;
     let pages = doc.get_pages();
-    if pages.is_empty() || pdf.pages().len() as usize != pages.len() {
+    if pages.is_empty() || pdf.pages().len() as usize != pages.len() || !leaves(doc).is_some_and(|v| v.iter().eq(pages.values())) {
         bail!(COUNT);
     }
     for (at, (no, id)) in pages.iter().enumerate() {
@@ -95,16 +118,17 @@ pub fn same_pages(d: &[u8], copy: &[u8]) -> Result<()> {
 }
 
 #[derive(Clone)]
-struct Letter {
+pub struct Letter {
     sign: Option<char>,
-    ink: Rect,
+    pub ink: Rect,
+    pub cell: Rect,
     foot: Option<(f64, f64)>,
 }
 
-struct Sheet {
-    size: (f64, f64),
-    to_shown: Mat,
-    letters: Vec<Letter>,
+pub struct Sheet {
+    pub size: (f64, f64),
+    pub to_shown: Mat,
+    pub letters: Vec<Letter>,
     gaps: Vec<Rect>,
 }
 
@@ -121,15 +145,16 @@ fn shown_place(page: &PdfPage) -> Result<Mat> {
     Ok([(x.0 - o.0) / s, (x.1 - o.1) / s, (y.0 - o.0) / s, (y.1 - o.1) / s, o.0, o.1])
 }
 
-fn sheet(page: &PdfPage) -> Result<Sheet> {
+pub fn sheet(page: &PdfPage) -> Result<Sheet> {
     let to_shown = shown_place(page)?;
     let size = (page.width().value as f64, page.height().value as f64);
     let text = page.text().map_err(|e| anyhow!("{e}"))?;
     let (mut letters, mut gaps) = (Vec::new(), Vec::new());
     for c in text.chars().iter() {
         let sign = c.unicode_char().filter(|c| *c != '\0');
+        let cell = c.loose_bounds().ok().map(|b| bounds_of(&to_shown, b.left().value as f64, b.bottom().value as f64, b.right().value as f64, b.top().value as f64));
         if sign.is_some_and(|c| c.is_whitespace() || c.is_control()) {
-            gaps.extend(c.loose_bounds().ok().map(|b| bounds_of(&to_shown, b.left().value as f64, b.bottom().value as f64, b.right().value as f64, b.top().value as f64)));
+            gaps.extend(cell);
             continue;
         }
         if c.is_generated().unwrap_or(false) {
@@ -142,7 +167,7 @@ fn sheet(page: &PdfPage) -> Result<Sheet> {
         }
         let ink = bounds_of(&to_shown, b[0], b[1], b[2], b[3]);
         let foot = c.origin().ok().map(|(x, y)| (x.value as f64, y.value as f64));
-        letters.push(Letter { sign, ink, foot });
+        letters.push(Letter { sign, ink, cell: cell.unwrap_or(ink), foot });
     }
     Ok(Sheet { size, to_shown, letters, gaps })
 }
@@ -151,15 +176,15 @@ fn corners(b: &[f64; 4]) -> Rect {
     [b[0], b[1], b[0] + b[2], b[1] + b[3]]
 }
 
-fn ink_touched(ink: &Rect, b: &Rect, size: (f64, f64), touch: f64, share: f64) -> bool {
+pub fn ink_touched(ink: &Rect, b: &Rect, size: (f64, f64)) -> bool {
     let x = (ink[2].min(b[2]) - ink[0].max(b[0])) * size.0;
     let y = (ink[3].min(b[3]) - ink[1].max(b[1])) * size.1;
     let (w, h) = ((ink[2] - ink[0]) * size.0, (ink[3] - ink[1]) * size.1);
-    x > touch.min(share * w) && y > touch.min(share * h)
+    x > INK_TOUCH.min(INK_SHARE * w) && y > INK_TOUCH.min(INK_SHARE * h)
 }
 
 fn covers(b: &[f64; 4], l: &Letter, size: (f64, f64)) -> bool {
-    ink_touched(&l.ink, &corners(b), size, INK_TOUCH, INK_SHARE)
+    ink_touched(&l.ink, &corners(b), size)
 }
 
 pub fn touched(flat: &[u8], boxes: &BTreeMap<usize, Vec<[f64; 4]>>) -> Result<BTreeMap<usize, Feet>> {
@@ -544,7 +569,7 @@ fn matrix_of(m: &PdfMatrix) -> Mat {
     [m.a(), m.b(), m.c(), m.d(), m.e(), m.f()].map(|v| v as f64)
 }
 
-fn each_thing(page: &PdfPage, see: &mut dyn FnMut(&PdfPageObject, &Mat) -> bool) -> bool {
+pub fn each_thing(page: &PdfPage, see: &mut dyn FnMut(&PdfPageObject, &Mat) -> bool) -> bool {
     fn inside(o: &PdfPageObject, outer: &Mat, deep: usize, see: &mut dyn FnMut(&PdfPageObject, &Mat) -> bool) -> bool {
         let Some(f) = o.as_x_object_form_object() else { return see(o, outer) };
         let Ok(m) = f.matrix() else { return false };

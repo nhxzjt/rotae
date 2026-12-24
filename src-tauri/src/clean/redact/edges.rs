@@ -1,5 +1,5 @@
 use super::beside::{whole_way, Maker};
-use super::tests::{frac, hw, pdfium_text};
+use super::tests::{frac, hw, pdfium_text, H, W};
 use super::*;
 use lopdf::dictionary;
 
@@ -54,4 +54,63 @@ fn a_letter_that_paints_far_from_its_place_makes_a_picture_in_every_font_format(
     assert!(o.is_picture(), "{:?}", o.kinds());
     let near = whole_way("near-ink", &made(20), vec![frac(72.0, 698.0, 79.0, 710.0)]);
     assert!(near.is_text(), "{:?}", near.kinds());
+}
+
+const CURVE: &str = "150 690 m 300 740 320 660 500 715 c S";
+
+fn greys(pdf: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<u8> {
+    let g = render_grey(pdf, 0).unwrap();
+    let (sx, sy) = (g.0 as f64 / W, g.1 as f64 / H);
+    let (c0, c1) = ((x0 * sx).ceil() as usize, (x1 * sx).floor() as usize);
+    let (r0, r1) = (((H - y1) * sy).ceil() as usize, ((H - y0) * sy).floor() as usize);
+    (r0..r1).flat_map(|y| g.2[y * g.0 as usize + c0..y * g.0 as usize + c1].to_vec()).collect()
+}
+
+#[test]
+fn a_low_box_on_a_page_that_becomes_a_picture_hides_the_tops_and_the_tails_too() {
+    let src = {
+        let mut m = Maker::new();
+        m.page(&format!("BT /F1 24 Tf 72 700 Td (The Philby paper) Tj ET {CURVE}"), Dictionary::new());
+        m.save(Dictionary::new())
+    };
+    let x = 72.0 + hw("The ", 24.0);
+    let right = x + hw("Philby", 24.0);
+    for whole in [false, true] {
+        let page = crate::clean::CoverPage { page: 0, rects: vec![frac(x, 700.0, right, 712.0)] };
+        let o = super::beside::try_whole_way("low-box", &src, vec![page], whole).unwrap();
+        assert!(o.is_picture(), "{:?}", o.kinds());
+        assert!(greys(&src, x, 695.0, right, 717.0).iter().any(|v| *v > 200));
+        assert_eq!(greys(&o.pdf, x, 695.0, right, 717.0).iter().max(), Some(&0));
+    }
+}
+
+#[test]
+fn a_small_picture_that_stands_higher_than_the_line_goes_under_the_bar() {
+    let made = |name: &str| {
+        let mut m = Maker::new();
+        let p = m.photo();
+        let end = 72.0 + hw(name, 12.0);
+        m.page(&format!("BT /F1 12 Tf 72 700 Td ({name}) Tj ET q 20 0 0 22 {end:.2} 696 cm /I Do Q {CURVE}"), dictionary! {"XObject" => dictionary! {"I" => p}});
+        whole_way("tall-icon", &m.save(Dictionary::new()), vec![frac(72.0, 698.0, end, 709.0)])
+    };
+    let (a, b) = (made("Wu"), made("Montgomery"));
+    assert!(a.is_picture() && b.is_picture(), "{:?} {:?}", a.kinds(), b.kinds());
+    assert_eq!(greys(&a.pdf, 40.0, 697.0, 560.0, 717.0).iter().max(), Some(&0));
+    assert!(a.pdf == b.pdf, "the picture shows where the name ended");
+}
+
+#[test]
+fn a_picture_page_takes_no_turn_and_no_cut_from_the_group_of_pages() {
+    for (key, value) in [("Rotate", Object::Integer(90)), ("CropBox", vec![60.into(), 600.into(), 460.into(), 780.into()].into())] {
+        let mut m = Maker::new();
+        m.page(&format!("BT /F1 12 Tf 72 700 Td (The Philby paper) Tj ET {CURVE}"), Dictionary::new());
+        let mut doc = Document::load_mem(&m.save(Dictionary::new())).unwrap();
+        let tree = doc.catalog().unwrap().get(b"Pages").unwrap().as_reference().unwrap();
+        doc.get_dictionary_mut(tree).unwrap().set(key, value);
+        let mut src = Vec::new();
+        doc.save_to(&mut src).unwrap();
+        let o = whole_way("inherited", &src, vec![[0.1, 0.1, 0.8, 0.8]]);
+        assert!(o.is_picture(), "{key}: {:?}", o.kinds());
+        assert!(super::gate::same_pages(&src, &o.pdf).is_ok(), "{key}");
+    }
 }
