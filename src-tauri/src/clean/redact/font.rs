@@ -2,6 +2,7 @@
 //! then makes the page a picture, because a glyph whose place is guessed may stay behind a box.
 
 use super::std14;
+use crate::clean::limits::{LAST_CODE, TABLE_ENTRIES};
 use lopdf::{Dictionary, Document, Object};
 use std::collections::BTreeMap;
 
@@ -276,6 +277,7 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
     let hex = |t: &str| t.strip_prefix('<').and_then(|t| t.strip_suffix('>')).and_then(|h| u32::from_str_radix(h, 16).ok());
     let toks: Vec<&str> = text.split_whitespace().collect();
     let mut i = 0;
+    let mut left = TABLE_ENTRIES;
     while i < toks.len() {
         match toks[i] {
             "beginbfchar" => {
@@ -305,17 +307,19 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
                 while i + 2 < toks.len() && toks[i] != "endbfrange" {
                     if let (Some(lo), Some(hi), Some(u)) = (hex(toks[i]), hex(toks[i + 1]), hex(toks[i + 2])) {
                         if hi >= lo && hi - lo < 70000 {
-                            for k in 0..=(hi - lo) {
-                                if u + k == 0x20 || u + k == 0xA0 {
+                            for k in (0..=(hi - lo)).take_while(|k| lo + k <= LAST_CODE).take(left) {
+                                let says = u.wrapping_add(k);
+                                if says == 0x20 || says == 0xA0 {
                                     out.insert(lo + k);
                                 }
-                                if u + k == 0x20 {
+                                if says == 0x20 {
                                     sp.insert(lo + k);
                                 }
-                                if is_stop(u + k) {
+                                if is_stop(says) {
                                     stops.insert(lo + k);
                                 }
                             }
+                            left = left.saturating_sub((hi - lo) as usize);
                         }
                     }
                     i += 3;

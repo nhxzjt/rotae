@@ -172,6 +172,23 @@ struct Paint {
     plain: bool,
 }
 
+fn mixes(doc: &Document, s: &Stream) -> bool {
+    let list = |res: &Dictionary, k: &[u8]| res.get(k).ok().and_then(|o| dict_of(doc, o)).map(|d| d.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let lists_of = |d: &Dictionary| d.get(b"Resources").ok().and_then(|o| dict_of(doc, o)).cloned();
+    let mut todo: Vec<Dictionary> = lists_of(&s.dict).into_iter().collect();
+    let mut seen: BTreeSet<ObjectId> = BTreeSet::new();
+    while let Some(res) = todo.pop() {
+        if list(&res, b"ExtGState").iter().filter_map(|o| dict_of(doc, o)).any(|g| g.has(b"BM") && !matches!(name(doc, g, b"BM"), b"Normal" | b"Compatible")) {
+            return true;
+        }
+        for o in list(&res, b"XObject") {
+            let new = o.as_reference().is_ok_and(|id| seen.insert(id));
+            todo.extend(dict_of(doc, &o).filter(|d| new && d.has(b"BBox")).and_then(lists_of));
+        }
+    }
+    false
+}
+
 struct Flat<'a> {
     doc: &'a mut Document,
     layers: &'a Layers,
@@ -220,28 +237,12 @@ impl Flat<'_> {
                 return None;
             }
             // a group of its own with mixed colours looks different when it is drawn straight onto the page
-            if flag(b"I") && self.mixes(s, 0) {
+            if flag(b"I") && mixes(self.doc, s) {
                 return None;
             }
         }
         let b = numbers(self.doc, d, b"BBox").filter(|v| v.len() == 4)?;
         Some((matrix(self.doc, d)?, [b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3])]))
-    }
-
-    fn mixes(&self, s: &Stream, depth: usize) -> bool {
-        let Some(res) = s.dict.get(b"Resources").ok().and_then(|o| dict_of(self.doc, o)) else { return false };
-        let states = res.get(b"ExtGState").ok().and_then(|o| dict_of(self.doc, o)).into_iter().flat_map(|d| d.iter()).filter_map(|(_, o)| dict_of(self.doc, o));
-        if states.into_iter().any(|g| g.has(b"BM") && !matches!(name(self.doc, g, b"BM"), b"Normal" | b"Compatible")) {
-            return true;
-        }
-        let inner = res
-            .get(b"XObject")
-            .ok()
-            .and_then(|o| dict_of(self.doc, o))
-            .into_iter()
-            .flat_map(|d| d.iter())
-            .filter_map(|(_, o)| self.doc.dereference(o).ok().and_then(|(_, o)| o.as_stream().ok()));
-        depth > 8 || inner.into_iter().any(|x| x.dict.has(b"BBox") && self.mixes(x, depth + 1))
     }
 
     /// Copies instructions, with the names of their lists brought into the lists of the page.

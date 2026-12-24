@@ -4,7 +4,7 @@
 //! not removed: the content under them is not told apart from the rest yet.
 
 use super::photos::{self, Packed};
-use super::{f, Options, Report};
+use super::{f, limits, Options, Report};
 use anyhow::{bail, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
@@ -28,6 +28,7 @@ fn open(d: &[u8]) -> Result<Document> {
     if doc.is_encrypted() {
         bail!("this PDF is protected with a password; remove the protection first");
     }
+    limits::page_groups(&doc)?;
     Ok(doc)
 }
 
@@ -93,20 +94,27 @@ fn collect_dicts<'a>(o: &'a Object, out: &mut Vec<&'a Dictionary>) {
     }
 }
 
+const ACTIONS_IN_A_CHAIN: usize = 1000;
+
 /// An action that runs a script or starts a program (the action itself or one chained after it).
-fn action_runs_code(doc: &Document, o: &Object, depth: usize) -> bool {
-    if depth > 8 {
-        return true;
+fn action_runs_code(doc: &Document, o: &Object) -> bool {
+    let mut todo = vec![o];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(o) = todo.pop() {
+        if o.as_reference().is_ok_and(|id| !seen.insert(id)) {
+            continue;
+        }
+        let Some(a) = dict(doc, o) else { continue };
+        if a.has(b"JS") || matches!(a.get(b"S").ok().map(text).as_deref(), Some("JavaScript" | "Launch")) || seen.len() > ACTIONS_IN_A_CHAIN {
+            return true;
+        }
+        match a.get(b"Next").ok().and_then(|n| doc.dereference(n).ok().map(|(_, v)| (n, v))) {
+            Some((_, Object::Array(v))) => todo.extend(v),
+            Some((n, _)) => todo.push(n),
+            None => {}
+        }
     }
-    let Some(a) = dict(doc, o) else { return false };
-    if a.has(b"JS") || matches!(a.get(b"S").ok().map(text).as_deref(), Some("JavaScript" | "Launch")) {
-        return true;
-    }
-    match a.get(b"Next") {
-        Ok(Object::Array(v)) => v.iter().any(|n| action_runs_code(doc, n, depth + 1)),
-        Ok(n) => action_runs_code(doc, n, depth + 1),
-        Err(_) => false,
-    }
+    false
 }
 
 /// How many scripts and program launches hang on fields, links, annotations and pages (not the catalog: those are listed on their own).
@@ -123,11 +131,11 @@ fn count_code_actions(doc: &Document) -> usize {
         if d.get(b"Type").ok().map(text).as_deref() == Some("Catalog") {
             return;
         }
-        if d.get(b"A").is_ok_and(|a| action_runs_code(doc, a, 0)) {
+        if d.get(b"A").is_ok_and(|a| action_runs_code(doc, a)) {
             *n += 1;
         }
         if let Some(aa) = d.get(b"AA").ok().and_then(|a| dict(doc, a)) {
-            *n += aa.iter().filter(|(_, a)| action_runs_code(doc, a, 0)).count();
+            *n += aa.iter().filter(|(_, a)| action_runs_code(doc, a)).count();
         }
         d.iter().filter(|(k, _)| k.as_slice() != b"Parent" && k.as_slice() != b"P").for_each(|(_, v)| walk(doc, v, n));
     }
@@ -151,7 +159,7 @@ fn strip_code_actions(doc: &mut Document) {
     fn one(doc: &Document, d: &mut Dictionary) {
         if d.get(b"Type").ok().map(text).as_deref() != Some("Catalog") {
             d.remove(b"AA");
-            if d.get(b"A").is_ok_and(|a| action_runs_code(doc, a, 0)) {
+            if d.get(b"A").is_ok_and(|a| action_runs_code(doc, a)) {
                 d.remove(b"A");
             }
         }
@@ -175,31 +183,35 @@ pub(super) fn is_local_path(u: &str) -> bool {
     l.starts_with("file:") || l.starts_with("\\\\") || (l.len() > 2 && l.as_bytes()[1] == b':' && (l.as_bytes()[2] == b'\\' || l.as_bytes()[2] == b'/'))
 }
 
-/// Which page shows text that may be hidden: how many pages draw a filled shape after text, and how many have invisible text.
-fn hidden_text_pages(doc: &Document) -> (usize, usize) {
-    let (mut covered, mut invisible) = (0, 0);
+#[derive(Default)]
+struct HiddenText {
+    covered: usize,
+    invisible: usize,
+    large: usize,
+}
+
+fn hidden_text_pages(doc: &Document) -> HiddenText {
+    let mut found = HiddenText::default();
     for (_, pid) in doc.get_pages() {
-        let bytes = doc.get_page_content(pid);
-        let Ok(c) = lopdf::content::Content::decode(&bytes) else { continue };
-        let (mut shown, mut cov, mut inv, mut mode) = (false, false, false, 0i64);
-        for op in &c.operations {
-            match op.operator.as_str() {
-                "Tr" => mode = op.operands.first().and_then(|o| o.as_i64().ok()).unwrap_or(0),
-                "Tj" | "TJ" | "'" | "\"" => {
-                    if mode == 3 {
-                        inv = true;
-                    } else {
-                        shown = true;
-                    }
-                }
-                "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" if shown => cov = true,
+        let Some(bytes) = limits::page_content(doc, pid) else {
+            found.large += 1;
+            continue;
+        };
+        let (mut shown, mut cov, mut inv, mut unseen) = (false, false, false, false);
+        limits::each_operator(&bytes, &mut |op, before| {
+            match op {
+                b"Tr" => unseen = before == b"3",
+                b"Tj" | b"TJ" | b"'" | b"\"" if unseen => inv = true,
+                b"Tj" | b"TJ" | b"'" | b"\"" => shown = true,
+                b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" if shown => cov = true,
                 _ => {}
             }
-        }
-        covered += cov as usize;
-        invisible += inv as usize;
+        });
+        drop(bytes);
+        found.covered += cov as usize;
+        found.invisible += inv as usize;
     }
-    (covered, invisible)
+    found
 }
 
 pub fn read(d: &[u8]) -> Result<Report> {
@@ -326,9 +338,12 @@ pub fn read(d: &[u8]) -> Result<Report> {
     if code > 0 {
         out.push(f("hidden", "Scripts and program launches", format!("{code} on form fields, links, annotations or pages (JavaScript, or a program that starts)"), true));
     }
-    let (covered, invisible) = hidden_text_pages(&doc);
+    let HiddenText { covered, invisible, large } = hidden_text_pages(&doc);
     if covered > 0 {
         out.push(f("hidden", "Text under drawn shapes", format!("{covered} page(s) draw a filled shape after text; the text under it can still be read (kept)"), false));
+    }
+    if large > 0 {
+        out.push(f("other", "Pages not looked into", format!("{large} page(s) are too large to look for hidden text"), false));
     }
     if invisible > 0 {
         out.push(f("hidden", "Invisible text", format!("{invisible} page(s) hold text drawn invisible (a scan's text layer, or hidden words) (kept)"), false));

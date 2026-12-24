@@ -10,6 +10,7 @@
 use super::content::num;
 use super::fontall::{cut_simple, name_of, Recode, Usage};
 use super::lists::dict_of;
+use crate::clean::limits::{LAST_CODE, TABLE_ENTRIES};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -353,6 +354,7 @@ pub(super) fn parse_to_unicode(text: &str) -> Result<(BTreeMap<u32, String>, usi
     let bad = || "a table to Unicode that cannot be read".to_string();
     let mut map: BTreeMap<u32, String> = BTreeMap::new();
     let mut digits = 4usize;
+    let mut left = TABLE_ENTRIES;
     let hex = |t: &str| -> Option<(u32, usize)> { t.strip_prefix('<').and_then(|t| t.strip_suffix('>')).and_then(|h| u32::from_str_radix(h, 16).ok().map(|v| (v, h.len()))) };
     let toks: Vec<&str> = text.split_whitespace().collect();
     let mut i = 0;
@@ -377,7 +379,11 @@ pub(super) fn parse_to_unicode(text: &str) -> Result<(BTreeMap<u32, String>, usi
                     }
                     let (base, dd) = hex(toks[i + 2]).ok_or_else(bad)?;
                     for k in 0..=(hi - lo) {
-                        map.insert(lo + k, format!("<{:0w$X}>", base + k, w = dd));
+                        if lo + k > LAST_CODE {
+                            break;
+                        }
+                        left = left.checked_sub(1).ok_or_else(bad)?;
+                        map.insert(lo + k, format!("<{:0w$X}>", base.wrapping_add(k), w = dd));
                     }
                     i += 3;
                 }

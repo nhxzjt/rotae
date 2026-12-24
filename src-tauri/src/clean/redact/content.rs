@@ -1775,41 +1775,46 @@ pub fn idle_scopes(ops: Vec<Operation>) -> Vec<Operation> {
         prev = Some(o.operator.clone());
         keep
     });
-    let mut drop = vec![false; ops.len()];
-    // for every open `q`: its index, whether something in it paints, and whether a text object was open at it
-    let mut stack: Vec<(usize, bool, bool)> = Vec::new();
+    let mut idle: Vec<(usize, usize)> = Vec::new();
+    let mut stack: Vec<(usize, bool)> = Vec::new();
+    let mut busy = 0;
     let mut in_text = false;
-    fn busy_all(stack: &mut [(usize, bool, bool)]) {
-        stack.iter_mut().for_each(|t| t.1 = true);
-    }
     for (i, o) in ops.iter().enumerate() {
         match o.operator.as_str() {
-            "q" => stack.push((i, false, in_text)),
+            "q" => stack.push((i, in_text)),
             "Q" => {
-                if let Some((q, busy, text_at_q)) = stack.pop() {
+                if let Some((q, text_at_q)) = stack.pop() {
                     // a scope that opens a text object and leaves it open behind it (or the other way round) is kept
-                    if !busy && text_at_q == in_text {
-                        for (k, d) in drop.iter_mut().enumerate().take(i + 1).skip(q) {
-                            *d = !NEUTRAL.contains(&ops[k].operator.as_str());
+                    if busy <= stack.len() && text_at_q == in_text {
+                        while idle.last().is_some_and(|l| l.0 > q) {
+                            idle.pop();
                         }
+                        idle.push((q, i));
                     }
+                    busy = busy.min(stack.len());
                 }
             }
             "BT" => in_text = true,
             "ET" => {
                 in_text = false;
                 // a text object opened outside a scope and closed inside it (or the other way round) keeps both
-                if stack.last().is_some_and(|t| t.2) {
-                    busy_all(&mut stack);
+                if stack.last().is_some_and(|t| t.1) {
+                    busy = stack.len();
                 }
             }
             op if NEUTRAL.contains(&op) || STATE.contains(&op) => {}
             op if MOVE.contains(&op) => {
-                if stack.last().is_some_and(|t| t.2) {
-                    busy_all(&mut stack);
+                if stack.last().is_some_and(|t| t.1) {
+                    busy = stack.len();
                 }
             }
-            _ => busy_all(&mut stack),
+            _ => busy = stack.len(),
+        }
+    }
+    let mut drop = vec![false; ops.len()];
+    for (q, i) in idle {
+        for (d, o) in drop[q..=i].iter_mut().zip(&ops[q..=i]) {
+            *d = !NEUTRAL.contains(&o.operator.as_str());
         }
     }
     let mut k = 0;

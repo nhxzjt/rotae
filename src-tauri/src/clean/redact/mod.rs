@@ -18,6 +18,8 @@ mod flat;
 mod font;
 mod fontall;
 mod fontcut;
+#[cfg(test)]
+mod heavy;
 mod layout;
 mod lists;
 #[cfg(test)]
@@ -150,10 +152,7 @@ fn finish_file(doc: &mut Document) -> Result<Vec<String>> {
     }
     // resources written on a group of pages that none of its pages inherits any more (a page that became a picture has its
     // own): the fonts and pictures in them would stay in the file for nothing
-    let root_pages = doc.catalog().ok().and_then(|c| c.get(b"Pages").ok()).and_then(|o| o.as_reference().ok());
-    if let Some(r) = root_pages {
-        drop_unused_resources(doc, r);
-    }
+    drop_unused_resources(doc)?;
     neutral_layers(doc);
     for id in doc.get_pages().into_values() {
         if let Ok(d) = doc.get_dictionary_mut(id) {
@@ -311,26 +310,25 @@ fn around(doc: &Document) -> std::collections::BTreeSet<&'static str> {
 }
 
 /// Removes `Resources` from a group of pages when every page below it has its own.
-fn drop_unused_resources(doc: &mut Document, node: ObjectId) {
-    let Some(kids) = doc.get_dictionary(node).ok().and_then(|d| d.get(b"Kids").ok()).and_then(|k| k.as_array().ok()).cloned() else { return };
-    for k in &kids {
-        if let Ok(id) = k.as_reference() {
-            drop_unused_resources(doc, id);
+fn drop_unused_resources(doc: &mut Document) -> Result<()> {
+    let groups = super::limits::page_groups(doc)?;
+    let nested: std::collections::HashSet<ObjectId> = groups.iter().copied().collect();
+    let mut done: std::collections::HashSet<ObjectId> = Default::default();
+    for id in groups.into_iter().rev() {
+        let own = |k: &Object| match k.as_reference() {
+            Ok(k) if nested.contains(&k) => done.contains(&k),
+            Ok(k) => doc.get_dictionary(k).is_ok_and(|d| d.has(b"Resources")),
+            Err(_) => false,
+        };
+        let kids = doc.get_dictionary(id).ok().and_then(|d| d.get(b"Kids").ok()).and_then(|k| doc.dereference(k).ok()).and_then(|(_, k)| k.as_array().ok());
+        if kids.is_some_and(|k| k.iter().all(own)) {
+            done.insert(id);
+            if let Ok(d) = doc.get_dictionary_mut(id) {
+                d.remove(b"Resources");
+            }
         }
     }
-    if every_page_has_own(doc, node) {
-        if let Ok(dm) = doc.get_dictionary_mut(node) {
-            dm.remove(b"Resources");
-        }
-    }
-}
-
-fn every_page_has_own(doc: &Document, node: ObjectId) -> bool {
-    let Ok(d) = doc.get_dictionary(node) else { return false };
-    match d.get(b"Kids").and_then(|k| k.as_array()) {
-        Ok(kids) => kids.iter().all(|k| k.as_reference().is_ok_and(|id| every_page_has_own(doc, id))),
-        Err(_) => d.has(b"Resources"),
-    }
+    Ok(())
 }
 
 fn neutral_layers(doc: &mut Document) {
@@ -908,6 +906,8 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
     if super::pdf::unloaded_objects(d, &base) > 0 {
         bail!("this PDF has parts that Clean cannot read (its index of objects is incomplete)");
     }
+    super::limits::page_groups(&base)?;
+    super::limits::size(&base)?;
     plain_values(&mut base);
     unshare_pages(&mut base)?;
     super::photos::change(&mut base, &|_| None)?;

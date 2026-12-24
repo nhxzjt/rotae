@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 mod av;
+mod limits;
 mod ocr;
 mod office;
 mod pdf;
