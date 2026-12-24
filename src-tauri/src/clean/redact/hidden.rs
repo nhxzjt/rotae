@@ -1,3 +1,4 @@
+use super::fontnames::{said_in, without_digits};
 use super::lists::{self, Holder};
 use super::words::{self, Covered, Letter};
 use super::{gate, Rect, UNREAD};
@@ -286,7 +287,12 @@ fn told(o: &Object, custom: bool, wanted: &Wanted) -> bool {
     match o {
         Object::Name(n) => custom && wanted.is_inside(n),
         Object::String(s, _) => wanted.is_inside(s),
-        Object::Array(a) => a.iter().any(|o| told(o, custom, wanted)),
+        Object::Array(a) => match a.as_slice() {
+            [Object::Name(n), rest @ .., Object::String(colours, _)] if n == b"Indexed" || n == b"I" => {
+                wanted.is_written(&without_digits(colours)) || rest.iter().any(|o| told(o, custom, wanted))
+            }
+            a => a.iter().any(|o| told(o, custom, wanted)),
+        },
         Object::Dictionary(d) => inside(d),
         Object::Stream(s) => inside(&s.dict),
         _ => false,
@@ -305,11 +311,18 @@ pub fn in_names(doc: &mut Document, wanted: &Wanted, pass: impl Fn(usize) -> boo
     if super::planted("names_stay") {
         return Ok(out);
     }
+    doc.prune_objects();
     doc.objects.values_mut().for_each(|o| neutral_fonts(o, wanted));
-    let program = |o: &Object| o.as_stream().is_ok_and(|s| is_font_file(s) && s.decompressed_content_with_limit(64 << 20).is_ok_and(|d| wanted.is_inside(&d)));
-    let data = |o: &Object| {
-        o.as_stream().is_ok_and(|s| holds_data(&s.dict) && (wanted.is_written(&s.content) || s.decompressed_content_with_limit(256 << 20).is_ok_and(|d| wanted.is_written(&d))))
+    let program = |o: &Object| {
+        o.as_stream().is_ok_and(|s| {
+            is_font_file(s)
+                && s.decompressed_content_with_limit(64 << 20).is_ok_and(|d| {
+                    let said = said_in(&d);
+                    said.names.iter().any(|n| wanted.is_inside(n)) || said.remarks.iter().any(|r| wanted.is_inside(&without_digits(r)))
+                })
+        })
     };
+    let data = |o: &Object| o.as_stream().is_ok_and(|s| holds_data(&s.dict) && in_data(s, 256 << 20, wanted));
     let bad: BTreeSet<ObjectId> =
         doc.objects.iter().filter(|(_, o)| told(o, false, wanted) || program(o) || data(o) || in_pictures_between(o, wanted)).map(|(id, _)| *id).collect();
     if bad.is_empty() {
@@ -330,6 +343,11 @@ pub fn in_names(doc: &mut Document, wanted: &Wanted, pass: impl Fn(usize) -> boo
     Ok(out)
 }
 
+fn in_data(s: &lopdf::Stream, most: usize, wanted: &Wanted) -> bool {
+    let packed = s.dict.has(b"Filter") || s.dict.has(b"F");
+    packed && wanted.is_written(&s.content) || s.decompressed_content_with_limit(most).is_ok_and(|d| wanted.is_written(&without_digits(&d)))
+}
+
 fn in_pictures_between(o: &Object, wanted: &Wanted) -> bool {
     let Ok(s) = o.as_stream() else { return false };
     if holds_data(&s.dict) || is_font_file(s) {
@@ -342,7 +360,7 @@ fn in_pictures_between(o: &Object, wanted: &Wanted) -> bool {
     }
     let Ok(read) = lopdf::content::Content::decode(&all) else { return false };
     let pictures = read.operations.iter().filter(|op| op.operator == "BI").filter_map(|op| op.operands.first()?.as_stream().ok());
-    pictures.into_iter().any(|s| wanted.is_written(&s.content) || s.decompressed_content_with_limit(64 << 20).is_ok_and(|d| wanted.is_written(&d)))
+    pictures.into_iter().any(|s| in_data(s, 64 << 20, wanted))
 }
 
 fn holds_data(d: &Dictionary) -> bool {

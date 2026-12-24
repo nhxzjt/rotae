@@ -66,6 +66,16 @@ fn index(d: &[u8], p: usize) -> Option<(Vec<Range<usize>>, usize)> {
     Some((v, base + off(n)?))
 }
 
+pub type Texts = Vec<Vec<u8>>;
+
+pub fn texts(d: &[u8]) -> Option<(Texts, Texts)> {
+    let (names, at) = index(d, *d.get(2)? as usize)?;
+    let (_, at) = index(d, at)?;
+    let (strings, _) = index(d, at)?;
+    let own = |v: Vec<Range<usize>>| v.into_iter().map(|r| d[r].to_vec()).collect();
+    Some((own(names), own(strings)))
+}
+
 /// An INDEX of one entry.
 fn index_of_one(data: &[u8]) -> Vec<u8> {
     let end = data.len() + 1;

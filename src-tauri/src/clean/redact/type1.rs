@@ -343,15 +343,14 @@ pub fn read(data: &[u8]) -> Result<Read, String> {
     read_it(data).ok_or_else(|| BAD.to_string())
 }
 
-fn read_it(data: &[u8]) -> Option<Read> {
-    let d = joined(data);
+pub fn opened(data: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut d = joined(data);
     let e = find(&d, b"eexec", 0)? + 5;
-    let clear = &d[..e];
     let mut a = e;
     while d.get(a).is_some_and(|c| matches!(c, b' ' | b'\n' | b'\r' | b'\t')) {
         a += 1;
     }
-    let hidden = &d[a..];
+    let hidden = &d[a.min(d.len())..];
     let hex = hidden.len() > 8 && hidden[..8].iter().all(|c| c.is_ascii_hexdigit());
     let private = if hex {
         let v: Vec<u8> = hidden.iter().filter_map(|c| (*c as char).to_digit(16)).map(|v| v as u8).collect();
@@ -359,6 +358,13 @@ fn read_it(data: &[u8]) -> Option<Read> {
     } else {
         decrypt(hidden, 55665, 4)
     };
+    d.truncate(e);
+    Some((d, private))
+}
+
+fn read_it(data: &[u8]) -> Option<Read> {
+    let (clear, private) = opened(data)?;
+    let clear = clear.as_slice();
     // the scale, and the slant that some programs add
     let mut w = Words { d: clear, at: find(clear, b"/FontMatrix", 0)? + 11 };
     w.next()?;

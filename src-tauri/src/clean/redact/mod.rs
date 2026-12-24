@@ -27,6 +27,7 @@ mod flat;
 mod font;
 mod fontall;
 mod fontcut;
+mod fontnames;
 mod gate;
 #[cfg(test)]
 mod heavy;

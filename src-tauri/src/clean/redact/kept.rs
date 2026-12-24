@@ -1,11 +1,90 @@
 use super::beside::{try_way, Copy, Maker, NAME};
-use super::shared::{form_of, four, over_word, say, xobject, OTHER};
+use super::shared::{form_of, four, look_of, over_word, say, xobject, Look, OTHER};
+use super::tests::pdfium_text;
 use super::*;
 use crate::clean::CoverPage;
 use lopdf::dictionary;
 
 fn covered(tag: &str, pdf: &[u8], rects: Vec<[f64; 4]>) -> anyhow::Result<Copy> {
     try_way(tag, pdf, vec![CoverPage { page: 0, rects }], false, false)
+}
+
+fn with_table(d: &[u8], tag: &[u8; 4], table: &[u8]) -> Vec<u8> {
+    let n = u16::from_be_bytes([d[4], d[5]]) as usize;
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = (0..n)
+        .map(|i| {
+            let tag: [u8; 4] = d[12 + i * 16..16 + i * 16].try_into().unwrap();
+            (tag, fontcut::sfnt_table(d, &tag).unwrap().to_vec())
+        })
+        .collect();
+    tables.push((*tag, table.to_vec()));
+    tables.sort_by_key(|t| t.0);
+    let mut head = [&d[..4], &(tables.len() as u16).to_be_bytes(), &[0; 6]].concat();
+    let mut body = Vec::new();
+    for (tag, t) in &tables {
+        head.extend([&tag[..], &[0; 4], &((12 + tables.len() * 16 + body.len()) as u32).to_be_bytes(), &(t.len() as u32).to_be_bytes()].concat());
+        body.extend(t);
+        body.resize(body.len().next_multiple_of(4), 0);
+    }
+    [head, body].concat()
+}
+
+fn name_table(id: u16, text: &str) -> Vec<u8> {
+    let text: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let numbers = [0u16, 1, 18, 3, 1, 1033, id, text.len() as u16, 0];
+    [numbers.iter().flat_map(|v| v.to_be_bytes()).collect(), text].concat()
+}
+
+fn embedded(m: &mut Maker, program: Vec<u8>, letters: u32) -> ObjectId {
+    let file = m.add(Stream::new(dictionary! {"Length1" => program.len() as i64}, program));
+    let about = m.add(dictionary! {"Type" => "FontDescriptor", "FontName" => "Plain", "Flags" => 32, "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()], "ItalicAngle" => 0, "Ascent" => 800, "Descent" => -200, "CapHeight" => 700, "StemV" => 80, "FontFile2" => file});
+    let widths = vec![Object::Integer(600); letters as usize - 31];
+    m.add(dictionary! {"Type" => "Font", "Subtype" => "TrueType", "BaseFont" => "Plain", "Encoding" => "WinAnsiEncoding", "FontDescriptor" => about, "FirstChar" => 32, "LastChar" => letters as i64, "Widths" => widths})
+}
+
+fn with_font(m: &mut Maker, body: &str, font: ObjectId) {
+    let page = m.page("", Dictionary::new());
+    let body = m.stream(Dictionary::new(), body);
+    let own = m.font;
+    let d = m.doc.get_dictionary_mut(page).unwrap();
+    d.set("Resources", dictionary! {"Font" => dictionary! {"G" => font, "F1" => own}});
+    d.set("Contents", body);
+}
+
+#[test]
+fn amounts_in_a_whole_font_do_not_stop_the_copy() {
+    for amount in ["$10,000", "$1,000,000", "20000", "11111", "12/31/2026", "AAAAA"] {
+        let mut m = Maker::new();
+        let loose: Vec<u8> = amount.bytes().filter(u8::is_ascii_alphanumeric).flat_map(|b| [0, b, 7]).collect();
+        let program = with_table(&with_table(&wordlike::program(), b"kern", &loose), b"name", &name_table(5, "Version 1.10000 11111"));
+        let font = embedded(&mut m, program, 126);
+        with_font(&mut m, &format!("BT /G 12 Tf 100 400 Td ({amount}) Tj ET"), font);
+        with_font(&mut m, "BT /G 12 Tf 72 140 Td (Karl) Tj ET", font);
+        let c = covered("amounts", &m.save(Dictionary::new()), over_word("WWWWWWWWWW")).unwrap_or_else(|e| panic!("{amount}: {e}"));
+        assert_eq!(look_of(&c, 2), Look::Text, "{amount}: {:?}", c.kinds());
+        assert!(pdfium_text(&c.pdf).contains("Karl"));
+    }
+}
+
+#[test]
+fn a_font_that_stays_whole_is_searched_where_names_stand() {
+    let glyphs = |name: &str| [&[0, 2, 0, 0][..], &[0; 28], &[0, 1, 1, 2, name.len() as u8], name.as_bytes()].concat();
+    for (tag, table, word, look) in [
+        (b"name", name_table(4, &format!("{NAME} Sans")), NAME, Look::Picture),
+        (b"name", name_table(0, &format!("Drawn by {NAME}")), NAME, Look::Picture),
+        (b"post", glyphs(NAME), NAME, Look::Picture),
+        (b"name", name_table(4, "Sans 10000"), "10,000", Look::Picture),
+        (b"name", name_table(5, "Version 1.10000"), "10,000", Look::Text),
+        (b"post", glyphs("glyph10000"), "10,000", Look::Text),
+        (b"kern", b"1.0.0.0.0".to_vec(), "10,000", Look::Text),
+    ] {
+        let mut m = Maker::new();
+        m.page(&say(word), Dictionary::new());
+        let font = embedded(&mut m, with_table(&wordlike::program(), tag, &table), 255);
+        with_font(&mut m, "BT /G 12 Tf 72 140 Td (Karl\\351) Tj ET", font);
+        let c = covered("whole-font", &m.save(Dictionary::new()), over_word(word)).unwrap();
+        assert_eq!(look_of(&c, 2), look, "{word} in {}: {:?}", String::from_utf8_lossy(tag), c.kinds());
+    }
 }
 
 #[test]
