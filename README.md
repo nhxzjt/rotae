@@ -35,8 +35,7 @@ Everything else is one search away under **More**.
 ## New in 1.5.0: black bars that hold
 
 A black bar drawn over a PDF usually leaves the words underneath in the file. Drop the PDF on
-**Clean** instead, draw over what nobody should read, and save. This is in the Windows and Linux app;
-the Mac app does not have it yet.
+**Clean** instead, draw over what nobody should read, and save.
 
 <img src="docs/media/screens/clean.jpg" width="760" alt="The Clean window: a letter with a name and a salary covered, and a list of the six other places where they still stand" />
 
@@ -132,9 +131,8 @@ removes it. No "unidentified developer" prompt: macOS only checks apps that a br
 Requires macOS 14 or later on Apple silicon. Rotae lives in the menu bar; in Finder, press on a
 file, hold Shift and drag onto the wheel. The Mac version is native (Swift, with the same Rust
 engine as Windows and Linux) and adds on-device AI (summaries, translation, hiding private
-details), accounting and document tools, and receiving files from a phone. It does not have Clean (the window that
-lists what a file gives away, covers areas and checks the copy); "Remove info" there takes out metadata only. Its
-source is in `mac/`.
+details), accounting and document tools, and receiving files from a phone. In Clean, macOS itself finds the
+faces and reads the text in a picture, so there is nothing more to download. The source is in `mac/`.
 
 ### Linux
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Rotae for Mac has the Clean window. It lists what a picture, PDF, Office, video or audio file gives away, covers areas of pictures and PDFs, looks for the covered words on the other pages, and keeps the copy only when the second look at it finds nothing you chose to remove. It is the same engine as on Windows and Linux. Faces and the text in a picture are found by macOS itself, so nothing more is downloaded.
+- On the Mac, several files dropped on Clean are cleaned at once. Pictures of other kinds (HEIC, TIFF) keep Remove info, which takes out their hidden details.
+- Every text of the Clean window is there in Vietnamese now; parts of it were still English.
+- On the Mac, a PDF with a password says so and names Unlock, instead of giving advice on choosing a password.
+
 ## 1.5.0
 
 - Covering parts of a PDF and the Clean window are in the Windows and Linux app. The Mac app does not have them yet; what was called Clean there only takes out a picture's or document's hidden details and is now called Remove info.
