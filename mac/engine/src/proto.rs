@@ -23,6 +23,8 @@ struct Request {
     #[serde(default)]
     verb: String,
     #[serde(default)]
+    pages: Vec<engines::CoverPage>,
+    #[serde(default)]
     unattended: bool,
     bin_dir: Option<PathBuf>,
     #[serde(default)]
@@ -149,6 +151,8 @@ pub fn serve() -> i32 {
         "share_lan" => share_lan(req.paths),
         "share_r2" => share_r2(req.paths),
         "disguise" => disguise(req.paths),
+        "clean_scan" => about(&req.paths, "scan", crate::clean::scan),
+        "clean_elsewhere" => about(&req.paths, "places", |p| crate::clean::elsewhere(p, &req.pages, &|| STOPPING.load(Ordering::SeqCst))),
         _ => run_action(req.paths, req.action, req.unattended),
     }
 }
@@ -229,6 +233,28 @@ fn share_r2(paths: Vec<PathBuf>) -> i32 {
         }
         Err(e) => {
             emit(json!({"event": "error", "code": crate::errors::code(&e), "detail": e}));
+            1
+        }
+    }
+}
+
+fn about<T: serde::Serialize>(paths: &[PathBuf], what: &str, look: impl FnOnce(&Path) -> anyhow::Result<T>) -> i32 {
+    let [path] = paths else {
+        emit(json!({"event": "error", "code": "bad_request", "detail": "expected one file"}));
+        return 2;
+    };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| look(path))) {
+        Ok(Ok(found)) => {
+            emit(json!({"event": what, what: found}));
+            0
+        }
+        Ok(Err(e)) => {
+            let detail = format!("{e:#}");
+            emit(json!({"event": "error", "code": crate::errors::code(&detail), "detail": detail}));
+            1
+        }
+        Err(_) => {
+            emit(json!({"event": "error", "code": "crashed", "detail": "the work stopped unexpectedly; nothing was changed"}));
             1
         }
     }

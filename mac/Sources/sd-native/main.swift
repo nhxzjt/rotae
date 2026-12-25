@@ -55,6 +55,79 @@ func ocr(_ path: String) {
     print(lines.joined(separator: "\n"))
 }
 
+struct Seen: Encodable {
+    var text: String
+    var score: Float
+    var quad: [[Double]]
+    var cells: [[Double]]
+    var other: String?
+}
+
+func tell<T: Encodable>(_ v: T) {
+    guard let d = try? JSONEncoder().encode(v) else { fail("can't write the result") }
+    FileHandle.standardOutput.write(d)
+}
+
+func lines(_ path: String) {
+    let img = load(path)
+    let w = Double(img.width), h = Double(img.height)
+    func reader(corrected: Bool) -> VNRecognizeTextRequest {
+        let r = VNRecognizeTextRequest()
+        r.recognitionLevel = .accurate
+        r.usesLanguageCorrection = corrected
+        r.automaticallyDetectsLanguage = true
+        return r
+    }
+    let plain = reader(corrected: false), corrected = reader(corrected: true)
+    do { try VNImageRequestHandler(cgImage: img).perform([plain, corrected]) } catch { fail("text recognition failed: \(error.localizedDescription)") }
+    func seen(_ o: VNRecognizedTextObservation) -> Seen? {
+        guard let t = o.topCandidates(1).first, !t.string.isEmpty else { return nil }
+        let ax = o.topLeft.x * w, ay = o.topLeft.y * h, dx = o.topRight.x * w - ax, dy = o.topRight.y * h - ay
+        let long = dx * dx + dy * dy
+        func extent(_ r: Range<String.Index>) -> [Double] {
+            guard long > 0, let b = try? t.boundingBox(for: r) else { return [0, 1] }
+            let at = [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight].map { ((Double($0.x) * w - ax) * dx + (Double($0.y) * h - ay) * dy) / long }
+            return [max(0, at.min()!), min(1, at.max()!)]
+        }
+        let s = t.string
+        var cells: [[Double]] = [], i = s.startIndex
+        while i < s.endIndex {
+            let blank = s[i].isWhitespace
+            let end = s[i...].firstIndex { $0.isWhitespace != blank } ?? s.endIndex
+            let last = cells.last?[1] ?? 0
+            let cell = blank ? [last, last] : extent(i..<end)
+            cells += Array(repeating: cell, count: s[i..<end].unicodeScalars.count)
+            i = end
+        }
+        let quad = [o.topLeft, o.topRight, o.bottomRight, o.bottomLeft].map { [Double($0.x), 1 - Double($0.y)] }
+        return Seen(text: s, score: t.confidence, quad: quad, cells: cells)
+    }
+    func share(_ a: CGRect, _ b: CGRect) -> CGFloat {
+        let i = a.intersection(b)
+        return i.isNull ? 0 : i.width * i.height / max(min(a.width * a.height, b.width * b.height), .leastNonzeroMagnitude)
+    }
+    var rest = corrected.results ?? []
+    var out: [Seen] = []
+    for o in plain.results ?? [] {
+        guard var s = seen(o) else { continue }
+        if let k = rest.indices.max(by: { share(rest[$0].boundingBox, o.boundingBox) < share(rest[$1].boundingBox, o.boundingBox) }), share(rest[k].boundingBox, o.boundingBox) > 0.5 {
+            let t = rest.remove(at: k).topCandidates(1).first?.string
+            if t != s.text { s.other = t }
+        }
+        out.append(s)
+    }
+    tell(out + rest.compactMap(seen))
+}
+
+func faceBoxes(_ path: String) {
+    let req = VNDetectFaceRectanglesRequest()
+    do { try VNImageRequestHandler(cgImage: load(path)).perform([req]) } catch { fail("face detection failed: \(error.localizedDescription)") }
+    tell((req.results ?? []).map { f -> [Double] in
+        let b = f.boundingBox
+        return [max(0, b.minX), max(0, 1 - b.maxY), min(1, b.maxX), min(1, 1 - b.minY)].map(Double.init)
+    })
+}
+
 func subject(_ input: String, _ output: String) {
     let img = load(input)
     let req = VNGenerateForegroundInstanceMaskRequest()
@@ -296,6 +369,8 @@ if a.count >= 3, let flag = a.first(where: { $0.hasPrefix("--print-to-pdf=") }),
     switch (a.count > 1 ? a[1] : "", a.count) {
     case ("decode", 4): save(load(a[2]), a[3])
     case ("ocr", 3): ocr(a[2])
+    case ("lines", 3): lines(a[2])
+    case ("faceboxes", 3): faceBoxes(a[2])
     case ("subject", 4): subject(a[2], a[3])
     case ("faces", 4): faces(a[2], a[3])
     case ("signature", 3): signature(a[2])

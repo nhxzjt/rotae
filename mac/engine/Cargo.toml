@@ -40,6 +40,13 @@ ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dy
 # the model library is opened with this first: ort itself stops the program when it cannot be loaded
 libloading = "0.8"
 getrandom = "0.4"
+unicode-normalization = "0.1"
+zune-jpeg = "0.5"
+kamadak-exif = "0.6.2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+lopdf = { version = "0.48.0", default-features = false }
+subsetter = { version = "=0.2.6", default-features = false }
+read-fonts = { version = "0.47", default-features = false, features = ["std"] }
 libc = "0.2"
 
 [profile.release]

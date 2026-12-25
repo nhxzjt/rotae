@@ -33,6 +33,11 @@ impl Drop for TestDir {
     }
 }
 
+pub fn fixtures() -> PathBuf {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    here.ancestors().map(|a| a.join("tests").join("fixtures")).find(|p| p.is_dir()).expect("the folder with the test files")
+}
+
 /// One data folder for tests that need add-ons: it keeps what was downloaded between runs (the downloads
 /// are checked against their pinned SHA-256 by the app's own installer), and the app finds it through
 /// ROTAE_DATA_DIR like a test copy of the app would.

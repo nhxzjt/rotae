@@ -659,11 +659,11 @@ fn video_and_sound_tags_and_position_go_and_the_streams_stay() {
 
 #[test]
 fn a_covered_face_is_gone_for_the_finder_and_the_details_go_too() {
-    crate::testdir::need_add_on("ai", Some(crate::engines::ai::YUNET));
+    sight::need();
     let d = TestDir::new("clean-faces");
     let src = d.join("Portrait.jpg");
     // the free portrait with a made-up place and camera put into it
-    let portrait = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/portrait.jpg")).unwrap();
+    let portrait = std::fs::read(crate::testdir::fixtures().join("portrait.jpg")).unwrap();
     let mut with = vec![0xFF, 0xD8];
     let exif = [b"Exif\0\0".as_slice(), &sample_exif()].concat();
     with.extend_from_slice(&[0xFF, 0xE1]);
@@ -726,11 +726,10 @@ fn a_qr_code_with_a_mail_address_is_found_covered_and_gone() {
 
 #[test]
 fn a_card_number_in_the_text_of_a_picture_is_found_covered_and_gone() {
-    crate::testdir::need_add_on("ai", Some(ocr::REC));
-    crate::testdir::need_add_on("ai", Some(ocr::DET));
+    sight::need();
     let d = TestDir::new("clean-ocr-cover");
     let src = d.join("Photo.png");
-    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/ocr-private.png"), &src).unwrap();
+    std::fs::copy(crate::testdir::fixtures().join("ocr-private.png"), &src).unwrap();
     let s = scan(&src).unwrap();
     assert_eq!(s.private.len(), 1, "{:?}", s.private);
     assert!(s.private[0].label.contains("card"), "{:?}", s.private);
@@ -739,7 +738,7 @@ fn a_card_number_in_the_text_of_a_picture_is_found_covered_and_gone() {
     let done = clean(&src, &Options { boxes, ..Default::default() }).unwrap();
     assert_eq!(done.private_left, Some(0));
     // the other lines are still readable: only the number was covered
-    let again = ocr::read(&image::open(&done.output).unwrap().to_rgb8()).unwrap();
+    let again = sight::lines(&image::open(&done.output).unwrap().to_rgb8()).unwrap();
     let all: String = again.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
     assert!(all.contains("Meeting moved") && all.contains("Invoice 20418"), "{all}");
     assert!(!all.contains("4111") && !all.contains("1111"), "the number is still readable");

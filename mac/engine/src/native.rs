@@ -39,6 +39,13 @@ pub fn decode(src: &Path) -> Result<Vec<u8>> {
     Ok(b)
 }
 
+pub fn look(verb: &str, img: &image::DynamicImage) -> Result<Vec<u8>> {
+    let tmp = crate::naming::temp_file("png");
+    let seen = img.save(&tmp).map_err(anyhow::Error::from).and_then(|_| call(&[verb.as_ref(), tmp.as_os_str()]));
+    let _ = std::fs::remove_file(&tmp);
+    seen
+}
+
 pub fn ocr(src: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&call(&["ocr".as_ref(), src.as_os_str()])?).into_owned())
 }

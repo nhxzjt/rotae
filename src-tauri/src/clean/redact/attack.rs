@@ -1168,7 +1168,7 @@ fn sheets_of_twelve_pages() {
 fn sheets_of_the_real_pages() {
     let Ok(dir) = std::env::var("SHEETS_DIR") else { return };
     engine();
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real");
+    let root = crate::testdir::fixtures().join("real");
     let name = std::fs::read_to_string(root.join("names.txt")).unwrap().lines().next().unwrap().to_string();
     let mut pairs = Vec::new();
     for prog in ["cr", "lo"] {

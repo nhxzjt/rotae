@@ -4,6 +4,7 @@
 //! 0.6, boxes grown by 1.5 times area over perimeter, each line cut out, read with a CTC decoder.
 //! The Latin recogniser has no output for most Vietnamese letters with a tone mark (see `LATIN_LACKS_VIETNAMESE`).
 
+use super::line::Line;
 use crate::engines::ai::session;
 use anyhow::Result;
 use image::RgbImage;
@@ -17,67 +18,6 @@ const DICT: &str = include_str!("../../resources/ocr/latin-dict.json");
 /// reduced to 8-bit weights; its character list is the one in EasyOCR's own configuration.
 static REC_G2: &[u8] = include_bytes!("../../resources/ocr/latin-g2-rec-int8.onnx");
 const DICT_G2: &str = include_str!("../../resources/ocr/latin-g2-chars.json");
-
-/// One line of text found in a picture.
-#[derive(Clone, Debug)]
-pub struct Line {
-    pub text: String,
-    /// Corners in pixels of the picture: top left, top right, bottom right, bottom left.
-    pub quad: [[f32; 2]; 4],
-    /// Mean probability of the characters read, 0 to 1.
-    pub score: f32,
-    /// Where each character stands along the line, as a fraction of its length (0 to 1); empty when the line was read turned.
-    pub xs: Vec<f32>,
-    /// How much of the line one step of the reader covers (a fraction of its length).
-    pub step: f32,
-    /// The line as the other reader wrote it (text, positions, step): both readings are searched, so a letter one of them gets
-    /// wrong in a number does not lose the number.
-    pub alt: Option<(String, Vec<f32>, f32)>,
-}
-
-impl Line {
-    /// The box round characters `from..to` of the line (as character numbers), with `margin` steps of the reader (a third
-    /// of a letter each) on both sides, as fractions of the picture: [left, top, width, height]. A line that was read
-    /// turned, or a range outside it, gives the whole line.
-    pub fn span(&self, from: usize, to: usize, margin: f32, w: u32, h: u32) -> [f64; 4] {
-        self.span_in(&self.xs, self.step, from, to, margin, w, h)
-    }
-
-    /// Like `span`, for the characters of the other reading (`alt`).
-    pub fn span_alt(&self, from: usize, to: usize, margin: f32, w: u32, h: u32) -> [f64; 4] {
-        match &self.alt {
-            Some((_, xs, step)) => self.span_in(xs, *step, from, to, margin, w, h),
-            None => self.rect(w, h),
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn span_in(&self, xs: &[f32], step: f32, from: usize, to: usize, margin: f32, w: u32, h: u32) -> [f64; 4] {
-        if xs.is_empty() || from >= to || to > xs.len() {
-            return self.rect(w, h);
-        }
-        let a = (xs[from] - step * (margin + 1.0)).clamp(0.0, 1.0);
-        let b = (xs[to - 1] + step * (margin + 2.0)).clamp(0.0, 1.0);
-        let at = |t: f32| {
-            let top = [self.quad[0][0] + (self.quad[1][0] - self.quad[0][0]) * t, self.quad[0][1] + (self.quad[1][1] - self.quad[0][1]) * t];
-            let bot = [self.quad[3][0] + (self.quad[2][0] - self.quad[3][0]) * t, self.quad[3][1] + (self.quad[2][1] - self.quad[3][1]) * t];
-            [top, bot]
-        };
-        let pts: Vec<[f32; 2]> = at(a).into_iter().chain(at(b)).collect();
-        let (x0, x1) = (pts.iter().map(|p| p[0]).fold(f32::MAX, f32::min), pts.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
-        let (y0, y1) = (pts.iter().map(|p| p[1]).fold(f32::MAX, f32::min), pts.iter().map(|p| p[1]).fold(f32::MIN, f32::max));
-        [x0 as f64 / w as f64, y0 as f64 / h as f64, (x1 - x0) as f64 / w as f64, (y1 - y0) as f64 / h as f64]
-    }
-
-    /// The box around the line as fractions of the picture: [left, top, width, height].
-    pub fn rect(&self, w: u32, h: u32) -> [f64; 4] {
-        let xs = self.quad.iter().map(|p| p[0]);
-        let ys = self.quad.iter().map(|p| p[1]);
-        let (x0, x1) = (xs.clone().fold(f32::MAX, f32::min), xs.fold(f32::MIN, f32::max));
-        let (y0, y1) = (ys.clone().fold(f32::MAX, f32::min), ys.fold(f32::MIN, f32::max));
-        [x0 as f64 / w as f64, y0 as f64 / h as f64, (x1 - x0) as f64 / w as f64, (y1 - y0) as f64 / h as f64]
-    }
-}
 
 /// Letters with a tone mark that the Latin recogniser cannot write at all (it has no output for them), out of the
 /// 134 Vietnamese letters; measured against its character list. Text in Vietnamese comes out with such letters missing or wrong.
@@ -526,7 +466,7 @@ pub fn read(img: &RgbImage) -> Result<Vec<Line>> {
             d(b[0], b[3]) / d(b[0], b[1]).max(1.0) >= 1.5
         };
         let alt = other.map(|(t, _, x, st)| (t, if turned { Vec::new() } else { x }, st));
-        out.push(Line { text, quad: b, score, xs: if turned { Vec::new() } else { xs }, step, alt });
+        out.push(Line { text, quad: b, score, xs: if turned { Vec::new() } else { xs }, step, alt, cells: Vec::new() });
     }
     Ok(out)
 }
@@ -563,7 +503,7 @@ mod tests {
     #[test]
     fn a_printed_line_is_read() {
         need();
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/ocr-line.png");
+        let p = crate::testdir::fixtures().join("ocr-line.png");
         let img = image::open(p).unwrap().to_rgb8();
         let lines = read(&img).unwrap();
         let all: String = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
@@ -575,7 +515,7 @@ mod tests {
     #[test]
     fn vietnamese_letters_with_tone_marks_are_read() {
         need();
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/ocr-vi.png");
+        let p = crate::testdir::fixtures().join("ocr-vi.png");
         let lines = read(&image::open(p).unwrap().to_rgb8()).unwrap();
         let all: String = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
         assert!(all.contains("Nguyễn Văn") && all.contains("phường Tân Định"), "{all}");
@@ -585,7 +525,7 @@ mod tests {
     #[test]
     fn the_second_reader_runs_and_writes_the_marks() {
         need();
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/ocr-vi.png");
+        let p = crate::testdir::fixtures().join("ocr-vi.png");
         let img = image::open(p).unwrap().to_rgb8();
         let boxes = find_boxes(&img).unwrap();
         assert_eq!(boxes.len(), 2);

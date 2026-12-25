@@ -113,7 +113,6 @@ const EXPECTED_REFUSALS: &[(&str, &str, &str)] = &[
 fn external(a: &serde_json::Value, ext: &str) -> Option<&'static str> {
     match a["op"].as_str().unwrap() {
         "virus_total" => Some("sends the file's hash to VirusTotal: needs a key and the network"),
-        "clean" if !crate::clean::AVAILABLE => Some("this build has no Clean"),
         "remove_bg" | "blur_faces" | "upscale" | "transcribe" => Some("needs the AI add-on download"),
         "tool" => Some("needs the pentest tool the user installed"),
         "protect" | "unprotect" => Some("asks for a password in a window"),

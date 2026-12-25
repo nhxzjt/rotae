@@ -4,13 +4,12 @@
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
 mod av;
 mod limits;
+mod line;
+#[cfg(not(target_os = "macos"))]
 mod ocr;
 mod office;
 mod pdf;
@@ -19,6 +18,10 @@ mod pic;
 mod pkgcheck;
 pub mod redact;
 pub mod rules;
+#[cfg_attr(target_os = "macos", path = "sight_mac.rs")]
+mod sight;
+#[cfg(not(target_os = "macos"))]
+pub mod window;
 
 /// Largest file this reads into memory (pictures, documents); larger ones are refused, not guessed at.
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
@@ -56,10 +59,6 @@ pub struct Report {
 }
 
 pub use crate::engines::{CoverBox, CoverPage};
-
-/// Whether this build can make clean copies (the engine of Rotae for Mac has a module of this name that cannot).
-#[cfg(test)]
-pub const AVAILABLE: bool = true;
 
 #[derive(Deserialize, Clone, Debug, Default)]
 pub struct Options {
@@ -162,11 +161,6 @@ fn qr_boxes(img: &::image::DynamicImage) -> Vec<PrivateBox> {
     out
 }
 
-/// Whether the text reader (two models of the AI add-on) is installed.
-fn reader_here() -> bool {
-    crate::engines::addons::tool_path("ai").is_some() && [ocr::DET, ocr::REC].iter().all(|m| crate::engines::addons::tool_file("ai", m).is_some())
-}
-
 /// Private data in the text of a picture, found by reading the text and checking it with the rules, as the areas
 /// it covers. A number the reader got slightly wrong is labelled "looks like".
 fn text_boxes(img: &::image::DynamicImage) -> Result<(Vec<PrivateBox>, usize)> {
@@ -174,7 +168,7 @@ fn text_boxes(img: &::image::DynamicImage) -> Result<(Vec<PrivateBox>, usize)> {
     let (w, h) = (rgb.width(), rgb.height());
     let mut out = Vec::new();
     let mut unsure = 0;
-    for line in ocr::read(&rgb)? {
+    for line in sight::lines(&rgb)? {
         unsure += usize::from(line.score < 0.8);
         let readings = std::iter::once((line.text.as_str(), false)).chain(line.alt.as_ref().map(|a| (a.0.as_str(), true)));
         for (text, alt) in readings {
@@ -208,7 +202,7 @@ pub fn scan(p: &Path) -> Result<Scan> {
     if is_picture(p) {
         if let Ok(im) = crate::engines::image::open(p) {
             private = qr_boxes(&im);
-            if reader_here() {
+            if sight::can_read() {
                 match text_boxes(&im) {
                     Ok((v, unsure)) => {
                         text_note = Some(format!(
@@ -221,18 +215,19 @@ pub fn scan(p: &Path) -> Result<Scan> {
                     Err(e) => text_note = Some(format!("Text in the picture could not be read: {e}")),
                 }
             } else {
-                text_note = Some("Text in the picture is not read: the AI add-on is not installed (Settings, Add-ons).".into());
+                text_note = Some(sight::NO_READER.into());
             }
             for b in &private {
                 report.findings.push(f("private", &b.label, "in the picture; covered when you save", true));
             }
         }
-        match crate::engines::addons::tool_file("ai", crate::engines::ai::YUNET).filter(|_| crate::engines::addons::tool_path("ai").is_some()) {
-            None => faces_note = Some("Faces are not looked for: the AI add-on is not installed (Settings, Add-ons).".into()),
-            Some(_) => match crate::engines::image::open(p).and_then(|i| crate::engines::ai::faces(&i)) {
+        if sight::can_find_faces() {
+            match crate::engines::image::open(p).and_then(|i| sight::faces(&i)) {
                 Ok(v) => faces = Some(v.iter().map(widen).collect()),
                 Err(e) => faces_note = Some(format!("Faces could not be looked for: {e}")),
-            },
+            }
+        } else {
+            faces_note = Some(sight::NO_FACES.into());
         }
     }
     let animated = is_picture(p) && load(p).is_ok_and(|d| pic::is_animated(&d));
@@ -379,57 +374,21 @@ fn clean_as(p: &Path, o: &Options, text: bool) -> Result<Done> {
     }
     let removed = before.findings.iter().filter(|x| wanted(x)).cloned().collect();
     // faces still to be seen in a copy that was covered (only when the face model is here)
-    let faces_left = if covered && crate::engines::addons::tool_file("ai", crate::engines::ai::YUNET).is_some() {
-        crate::engines::image::open(&out).and_then(|i| crate::engines::ai::faces(&i)).ok().map(|v| v.len())
-    } else {
-        None
-    };
+    let faces_left = if covered && sight::can_find_faces() { crate::engines::image::open(&out).and_then(|i| sight::faces(&i)).ok().map(|v| v.len()) } else { None };
     let private_left = if covered {
-        crate::engines::image::open(&out).ok().map(|i| qr_boxes(&i).len() + if reader_here() { text_boxes(&i).map(|v| v.0.len()).unwrap_or(0) } else { 0 })
+        crate::engines::image::open(&out).ok().map(|i| qr_boxes(&i).len() + if sight::can_read() { text_boxes(&i).map(|v| v.0.len()).unwrap_or(0) } else { 0 })
     } else {
         None
     };
     Ok(Done { output: out, before, after, removed, faces_left, private_left, covered: pages_covered })
 }
 
-/// What the review window shows: what the file gives away, and the faces found. Reads only the one file.
-#[tauri::command]
-pub async fn clean_scan(window: tauri::WebviewWindow, path: String) -> Result<Scan, String> {
-    // an editor window may read only the file it was opened for
-    let own = window.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()));
-    if own.as_deref() != Some(path.as_str()) {
-        return Err("this window can only look at its own file".into());
-    }
-    let p = std::path::PathBuf::from(path);
-    tauri::async_runtime::spawn_blocking(move || scan(&p).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
-}
-
-static SEARCHES: std::sync::Mutex<BTreeMap<String, Arc<AtomicU64>>> = std::sync::Mutex::new(BTreeMap::new());
-
-fn new_search(window: &str) -> (Arc<AtomicU64>, u64) {
-    let mut all = SEARCHES.lock().unwrap_or_else(|e| e.into_inner());
-    let turns = all.entry(window.to_string()).or_default().clone();
-    let turn = turns.fetch_add(1, Ordering::SeqCst) + 1;
-    (turns, turn)
-}
-
-#[tauri::command]
-pub async fn clean_elsewhere(window: tauri::WebviewWindow, path: String, pages: Vec<CoverPage>) -> Result<redact::Found, String> {
-    let own = window.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()));
-    if own.as_deref() != Some(path.as_str()) {
-        return Err("this window can only look at its own file".into());
-    }
-    let (turns, turn) = new_search(window.label());
-    if pages.iter().all(|p| p.rects.is_empty()) {
+pub fn elsewhere(p: &Path, pages: &[CoverPage], stopped: &dyn Fn() -> bool) -> Result<redact::Found> {
+    if pages.iter().all(|g| g.rects.is_empty()) {
         return Ok(redact::Found::default());
     }
-    let p = std::path::PathBuf::from(path);
-    let search = move || {
-        let stopped = || turns.load(Ordering::SeqCst) != turn;
-        let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        redact::elsewhere(&load(&p)?, &pages, &name, &redact::Search::new(&stopped))
-    };
-    tauri::async_runtime::spawn_blocking(move || search().map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
+    let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    redact::elsewhere(&load(p)?, pages, &name, &redact::Search::new(stopped))
 }
 
 #[cfg(test)]

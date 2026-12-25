@@ -598,7 +598,7 @@ fn the_same_page_from_a_real_program_gives_the_same_copy_for_every_name() {
 /// The same check on the small set in the repository: six pages from Chrome, LibreOffice and Typst, three names each.
 #[test]
 fn the_same_page_from_a_real_program_in_the_repository_gives_the_same_copy() {
-    real_pages(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real"));
+    real_pages(&crate::testdir::fixtures().join("real"));
 }
 
 fn real_pages(root: &std::path::Path) {
@@ -614,7 +614,7 @@ fn real_pages(root: &std::path::Path) {
 /// the order in which it meets the letters, and writes the box of the letters it embedded).
 #[test]
 fn codes_in_their_old_order_and_the_box_of_the_maker_are_seen_on_real_pages() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real");
+    let root = crate::testdir::fixtures().join("real");
     for fault in ["old_order", "keep_box"] {
         FAULT.with(|f| f.set(fault));
         let bad = real_bad(&root, "ty/");
@@ -628,9 +628,9 @@ fn codes_in_their_old_order_and_the_box_of_the_maker_are_seen_on_real_pages() {
 /// when it is taken as it is. LibreOffice lets the space at the end of a line hang into the gap between two columns.
 #[test]
 fn rounded_steps_the_gap_after_a_stop_and_hanging_spaces_are_seen_on_real_pages() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real-tex");
+    let root = crate::testdir::fixtures().join("real-tex");
     assert_eq!(real_bad(&root, ""), Vec::<String>::new());
-    let gutter = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real-gutter");
+    let gutter = crate::testdir::fixtures().join("real-gutter");
     assert_eq!(real_bad(&gutter, ""), Vec::<String>::new());
     for fault in ["fine_places", "no_stop_glue", "fine_kerns", "small_gutter"] {
         let root = if fault == "small_gutter" { &gutter } else { &root };
