@@ -32,10 +32,10 @@ kind of file: convert, compress, crop, sign, transcribe, check, share. Everythin
 Prefer the keyboard? While the wheel is open, press **1–8** to pick a wedge, **Esc** to cancel.
 Everything else is one search away under **More**.
 
-## New in 1.5.0: black bars that hold
+## Black bars that hold
 
 A black bar drawn over a PDF usually leaves the words underneath in the file. Drop the PDF on
-**Clean** instead, draw over what nobody should read, and save.
+**Clean** instead, draw over what nobody should read, and save. New in 1.6.0: the Mac app does it too.
 
 <img src="docs/media/screens/clean.jpg" width="760" alt="The Clean window: a letter with a name and a salary covered, and a list of the six other places where they still stand" />
 
