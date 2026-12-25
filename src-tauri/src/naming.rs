@@ -76,6 +76,10 @@ pub fn claim(p: &Path) {
     }
 }
 
+pub fn is_placeholder(p: &Path) -> bool {
+    cfg!(target_os = "macos") && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.len() == 0) && CLAIMED.with(|c| c.borrow().iter().any(|q| q == p))
+}
+
 /// Starts a unit of work: forget earlier claims.
 pub fn begin() {
     CLAIMED.with(|c| c.borrow_mut().clear());

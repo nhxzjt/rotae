@@ -1329,7 +1329,7 @@ fn covered_copy(d: &[u8], req: &[Request]) -> Result<Outcome> {
 
 pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Result<Written> {
     use std::io::Write;
-    if out.exists() {
+    if out.exists() && !crate::naming::is_placeholder(out) {
         bail!("a file with the name of the copy exists already; it was not replaced");
     }
     let d = std::fs::read(src)?;
@@ -1344,7 +1344,8 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
     if part.saved(&o.pdf)? != o.pdf {
         bail!(UNSAVED);
     }
-    let moved = std::fs::hard_link(&part.path, out).or_else(|e| {
+    let placed = if crate::naming::is_placeholder(out) { std::fs::rename(&part.path, out) } else { std::fs::hard_link(&part.path, out) };
+    let moved = placed.or_else(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             return Err(e);
         }

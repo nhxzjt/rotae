@@ -330,7 +330,15 @@ fn clean_as(p: &Path, o: &Options, text: bool) -> Result<Done> {
     if every_page {
         req.extend((0..redact::page_count(&load(p)?)?).map(|page| redact::Request { page, rects: Vec::new(), whole_lines: false }));
     }
-    let pages_covered = if on_pages { Some(redact::redact_to_file(p, &out, &req, text)?) } else { None };
+    let pages_covered = if on_pages {
+        Some(redact::redact_to_file(p, &out, &req, text).inspect_err(|_| {
+            if crate::naming::is_placeholder(&out) {
+                let _ = std::fs::remove_file(&out);
+            }
+        })?)
+    } else {
+        None
+    };
     let result = (|| -> Result<()> {
         if on_pages {
             return Ok(());
