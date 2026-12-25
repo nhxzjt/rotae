@@ -125,6 +125,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - run: swift build -c release
+        working-directory: mac
+      - run: .build/release/sd-selftest
+        working-directory: mac
       # Homebrew's plain ffmpeg leaves out libvorbis, AV1 and drawtext, which the tests use;
       # ffmpeg-full is keg-only, so put it on PATH
       - name: ffmpeg
@@ -134,17 +138,10 @@ jobs:
       # Compress PDF on the Mac uses qpdf from Homebrew
       - run: brew install qpdf
       - run: mac/scripts/fetch-pdfium.sh
-      - run: swift build -c release
-        working-directory: mac
-      - run: .build/release/sd-selftest
-        working-directory: mac
       - run: rustup component add clippy
       - run: cargo clippy --all-targets --locked -- -D warnings
         working-directory: mac/engine
       - run: SD_NATIVE="$PWD/../.build/release/sd-native" cargo test --locked
-        working-directory: mac/engine
-      - run: cargo install cargo-audit --locked
-      - run: cargo audit
         working-directory: mac/engine
       - name: Build the app bundle
         run: mac/scripts/build-app.sh
@@ -198,4 +195,7 @@ jobs:
 
       - name: Audit
         working-directory: src-tauri
+        run: cargo audit
+      - name: Audit the Mac engine
+        working-directory: mac/engine
         run: cargo audit
