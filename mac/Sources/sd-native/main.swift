@@ -82,12 +82,20 @@ func lines(_ path: String) {
     do { try VNImageRequestHandler(cgImage: img).perform([plain, corrected]) } catch { fail("text recognition failed: \(error.localizedDescription)") }
     func seen(_ o: VNRecognizedTextObservation) -> Seen? {
         guard let t = o.topCandidates(1).first, !t.string.isEmpty else { return nil }
-        let ax = o.topLeft.x * w, ay = o.topLeft.y * h, dx = o.topRight.x * w - ax, dy = o.topRight.y * h - ay
-        let long = dx * dx + dy * dy
+        func inPixels(_ p: CGPoint) -> (x: Double, y: Double) { (Double(p.x) * w, Double(p.y) * h) }
+        let from = inPixels(o.topLeft), to = inPixels(o.topRight)
+        let dx: Double = to.x - from.x, dy: Double = to.y - from.y
+        let long: Double = dx * dx + dy * dy
+        func along(_ p: CGPoint) -> Double {
+            let at = inPixels(p)
+            let x: Double = (at.x - from.x) * dx
+            let y: Double = (at.y - from.y) * dy
+            return (x + y) / long
+        }
         func extent(_ r: Range<String.Index>) -> [Double] {
             guard long > 0, let b = try? t.boundingBox(for: r) else { return [0, 1] }
-            let at = [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight].map { ((Double($0.x) * w - ax) * dx + (Double($0.y) * h - ay) * dy) / long }
-            return [max(0, at.min()!), min(1, at.max()!)]
+            let at: [Double] = [along(b.topLeft), along(b.topRight), along(b.bottomLeft), along(b.bottomRight)]
+            return [max(0, at.min() ?? 0), min(1, at.max() ?? 1)]
         }
         let s = t.string
         var cells: [[Double]] = [], i = s.startIndex
@@ -99,18 +107,22 @@ func lines(_ path: String) {
             cells += Array(repeating: cell, count: s[i..<end].unicodeScalars.count)
             i = end
         }
-        let quad = [o.topLeft, o.topRight, o.bottomRight, o.bottomLeft].map { [Double($0.x), 1 - Double($0.y)] }
+        let corners: [CGPoint] = [o.topLeft, o.topRight, o.bottomRight, o.bottomLeft]
+        let quad: [[Double]] = corners.map { p -> [Double] in [Double(p.x), 1 - Double(p.y)] }
         return Seen(text: s, score: t.confidence, quad: quad, cells: cells)
     }
     func share(_ a: CGRect, _ b: CGRect) -> CGFloat {
         let i = a.intersection(b)
-        return i.isNull ? 0 : i.width * i.height / max(min(a.width * a.height, b.width * b.height), .leastNonzeroMagnitude)
+        if i.isNull { return 0 }
+        let smaller: CGFloat = min(a.width * a.height, b.width * b.height)
+        return smaller > 0 ? (i.width * i.height) / smaller : 0
     }
     var rest = corrected.results ?? []
     var out: [Seen] = []
     for o in plain.results ?? [] {
         guard var s = seen(o) else { continue }
-        if let k = rest.indices.max(by: { share(rest[$0].boundingBox, o.boundingBox) < share(rest[$1].boundingBox, o.boundingBox) }), share(rest[k].boundingBox, o.boundingBox) > 0.5 {
+        let shares: [CGFloat] = rest.map { share($0.boundingBox, o.boundingBox) }
+        if let most = shares.max(), most > 0.5, let k = shares.firstIndex(of: most) {
             let t = rest.remove(at: k).topCandidates(1).first?.string
             if t != s.text { s.other = t }
         }
@@ -124,7 +136,8 @@ func faceBoxes(_ path: String) {
     do { try VNImageRequestHandler(cgImage: load(path)).perform([req]) } catch { fail("face detection failed: \(error.localizedDescription)") }
     tell((req.results ?? []).map { f -> [Double] in
         let b = f.boundingBox
-        return [max(0, b.minX), max(0, 1 - b.maxY), min(1, b.maxX), min(1, 1 - b.minY)].map(Double.init)
+        let left = Double(b.minX), right = Double(b.maxX), top = 1 - Double(b.maxY), bottom = 1 - Double(b.minY)
+        return [max(0, left), max(0, top), min(1, right), min(1, bottom)]
     })
 }
 
