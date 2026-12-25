@@ -2,7 +2,7 @@
 # Repackages the official .deb from GitHub Releases. Update pkgver and sha256sums for each release
 # (sha256sums: the digest GitHub shows next to the .deb asset).
 pkgname=rotae-bin
-pkgver=1.5.0
+pkgver=1.6.0
 pkgrel=1
 pkgdesc="Drag any file to convert, compress, edit, check and share it"
 arch=('x86_64')
@@ -20,7 +20,7 @@ optdepends=('ffmpeg: video and audio actions'
 provides=('rotae')
 conflicts=('rotae')
 source=("https://github.com/nhxzjt/rotae/releases/download/v${pkgver}/Rotae_${pkgver}_amd64.deb")
-sha256sums=('038d957ccad0eace1f50c025a11bb4834bc25ef5f7900550259d5da6d0371ddd')
+sha256sums=('d42055fc8ae6111f463909cb9a24874d30bff9089e06b12500ad4d993de9d8f7')
 
 package() {
   bsdtar -xf data.tar.* -C "$pkgdir"
