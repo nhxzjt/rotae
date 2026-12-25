@@ -44,8 +44,12 @@ func convertItem(_ t: [String], _ e: String, _ label: String = "Convert") -> Men
 func levels(_ title: String, _ names: [String] = ["Light", "Med", "Strong"]) -> MenuItem {
     MenuItem("Compress", "arrow.down.right.and.arrow.up.left", sub: zip(names, ["low", "medium", "high"]).map { MenuItem($0, title: title, action: act("compress", ["level": .s($1)])) }, def: 1)
 }
-// not called "Clean": that is the window of the Windows and Linux app, which the Mac app does not have
-let clean = MenuItem("Remove info", "eraser", title: "Removing metadata", action: act("strip_metadata"), id: "clean")
+let cleanable: Set<String> = ["jpg", "jpeg", "png", "webp", "pdf", "docx", "xlsx", "pptx", "mp4", "m4v", "mov", "mkv", "webm", "mp3", "m4a", "flac", "wav", "ogg", "opus"]
+func clean(_ e: String, _ multi: Bool) -> MenuItem {
+    let words = "metadata exif gps author privacy remove strip cover black out redact"
+    if !cleanable.contains(e) { return kw(MenuItem("Remove info", "eraser", title: "Removing metadata", action: act("strip_metadata"), id: "clean"), words) }
+    return multi ? kw(MenuItem("Clean", "eraser", title: "Cleaning", action: act("clean")), words) : editor("Clean", "eraser", "clean", keywords: words)
+}
 func merge(_ t: String = "Merging") -> MenuItem { MenuItem("Merge", "plus.square.on.square", title: t, action: act("merge")) }
 func editor(_ label: String, _ sym: String, _ e: String, keywords: String = "") -> MenuItem { with(MenuItem(label, sym)) { $0.editor = e; $0.keywords = keywords } }
 let rotateItem = MenuItem("Rotate", "rotate.right", sub: [90, 180, 270].map { d in MenuItem("\(d)°", title: "Rotating \(d)°", action: act("rotate", ["deg": n(Double(d))])) })
@@ -120,7 +124,7 @@ func imageMenu(_ e: String, _ multi: Bool, smart: Bool = false) -> Menu {
     var items = [convertItem(["jpg", "png", "webp", "avif", "gif", "pdf", "ico", "bmp", "tiff"], e), levels("Compressing"),
                  MenuItem("Resize", "arrow.up.left.and.arrow.down.right", sub: [75, 50, 25].map { v in MenuItem("\(v)%", title: "Resizing to \(v)%", action: act("resize", ["value": n(Double(v))])) }, def: 1), toPhone, rotateItem]
     if multi { items.append(merge("Merging into PDF")) } else { items += [editor("Crop", "crop", "crop"), editor("Add BG", "photo.on.rectangle", "addbg"), editor("Redact", "rectangle.fill", "redact")] }
-    items.append(clean)
+    items.append(clean(e, multi))
     let x: [MenuItem] = [
         kw(MenuItem("Copy text", "text.viewfinder", sub: [MenuItem("Copy", title: "Reading text", action: act("ocr", ["to": .s("clipboard")])), MenuItem(".txt", title: "Reading text", action: act("ocr", ["to": .s("txt")]))], id: "ocr"), "ocr recognise read text scan"),
         kw(MenuItem("Read QR", "qrcode.viewfinder", title: "Reading QR code", action: act("qr_read")), "qr code scan barcode"),
@@ -151,14 +155,14 @@ func videoMenu(_ e: String, _ multi: Bool) -> Menu {
                  MenuItem("Audio", "music.note", sub: ["mp3", "m4a", "wav"].map { to in MenuItem(to.uppercased(), title: "Extracting audio", action: act("extract_audio", ["to": .s(to)])) }),
                  MenuItem("Mute", "speaker.slash", title: "Removing sound", action: act("mute"))]
     items.append(multi ? merge() : editor("Trim", "scissors", "trim"))
-    items.append(clean)
+    items.append(clean(e, multi))
     let extra = [speedItem, MenuItem("Flip", "arrow.left.and.right.righttriangle.left.righttriangle.right", sub: [MenuItem("Mirror", title: "Flipping", action: act("flip", ["dir": .s("h")])), MenuItem("Upside down", title: "Flipping", action: act("flip", ["dir": .s("v")]))]), rotateItem,
                  kw(MenuItem("Frames", "photo.stack", sub: [1, 5, 10].map { s in MenuItem("every \(s)s", title: "Extracting frames", action: act("frames", ["every": n(Double(s))])) }), "screenshots extract images"),
                  kw(MenuItem("Thumbnail", "photo", title: "Making thumbnail", action: act("thumbnail")), "cover poster"), cleanAudio, subtitles(true)] + common()
     return Menu(center: convert(same(e, "mp4") ? "gif" : "mp4"), items: items, extra: extra)
 }
 func audioMenu(_ e: String, _ multi: Bool) -> Menu {
-    let items = [convertItem(["mp3", "m4a", "wav", "flac", "ogg", "opus"], e), levels("Compressing", ["192K", "128K", "96K"]), multi ? merge() : editor("Trim", "scissors", "trim"), toPhone, clean]
+    let items = [convertItem(["mp3", "m4a", "wav", "flac", "ogg", "opus"], e), levels("Compressing", ["192K", "128K", "96K"]), multi ? merge() : editor("Trim", "scissors", "trim"), toPhone, clean(e, multi)]
     return Menu(center: convert(same(e, "mp3") ? "m4a" : "mp3"), items: items, extra: [fitSize, speedItem, cleanAudio, subtitles(false)] + common())
 }
 func pdfMenu(_ multi: Bool, smart: Bool = false) -> Menu {
@@ -169,6 +173,7 @@ func pdfMenu(_ multi: Bool, smart: Bool = false) -> Menu {
         items.append(kw(MenuItem("Dossier", "books.vertical", title: "Building the dossier", action: act("chain", ["steps": .a([.o(act("merge")), .o(act("page_numbers")), .o(act("compress", ["level": .s("low")]))])]), id: "dossier"), "bundle submit application numbered one file portal upload hồ sơ"))
     } else { items += [editor("Pages", "doc.on.doc", "pages", keywords: "reorder delete remove rotate extract"), editor("Sign", "signature", "sign", keywords: "signature stamp")] }
     items.append(kw(MenuItem("Text", "doc.plaintext", title: "Getting text", action: act("pdf_text")), "ocr extract txt scanned"))
+    items.append(clean("pdf", multi))
     let extra = [searchablePDF, invoiceLog, hidePrivate] + (multi ? [] : [tool("Statement", "banknote", "Reading the statement", "ledger", "statement", id: "statement", keywords: "bank statement sao kê pdf to excel xlsx table rows")]) + (smart ? onDevice() : []) + [rotateItem, MenuItem("Page numbers", "list.number", title: "Numbering pages", action: act("page_numbers")),
                  kw(asks(MenuItem("Watermark", "c.circle", title: "Adding watermark", action: act("watermark")), [AskField(key: "text", label: "Watermark text")]), "draft confidential"),
                  kw(MenuItem("Images", "photo.stack", title: "Extracting images", action: act("extract_images")), "extract pictures"),
@@ -191,6 +196,7 @@ func officeMenu(_ e: String, smart: Bool = false, count: Int = 1) -> Menu {
     if modern { items += [officeMedia, officeClean, officeStats,
                           tool("Check to send", "checklist.checked", "Looking for what is hidden", "paper", "check", id: "office-check", keywords: "hidden author tracked changes comments macros links metadata privacy inspect before send sheets notes"),
                           tool("Smaller", "arrow.down.right.and.arrow.up.left", "Shrinking the pictures inside", "paper", "slim", id: "office-slim", keywords: "compress shrink reduce size pictures images email attachment heavy")] }
+    if cleanable.contains(e) { items.append(clean(e, count > 1)) }
     return Menu(center: to("pdf", "PDF", "doc"), items: items, extra: (smart && words ? onDevice() : []) + common())
 }
 

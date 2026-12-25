@@ -156,6 +156,22 @@ jobs:
           [ "$sdk" -ge 26 ] || { echo "built against SDK $sdk, need 26+"; exit 1; }
           [ -f "$A/Resources/Assets.car" ] || { echo "no layered icon (Assets.car)"; exit 1; }
           [ -f "$A/Resources/Metadata.appintents/extract.actionsdata" ] || { echo "no Shortcuts metadata"; exit 1; }
+      - name: The Clean window in the app, on a face, a card number and a contract
+        if: matrix.os == 'macos-26'
+        run: |
+          swift build --package-path mac --product Rotae
+          T="$RUNNER_TEMP/Rotae.app"
+          cp -R mac/build/Rotae.app "$T"
+          cp "$(swift build --package-path mac --show-bin-path)/Rotae" "$T/Contents/MacOS/Rotae"
+          mac/scripts/sign.sh "$T"
+          mkdir -p "$RUNNER_TEMP/pictures"
+          "$T/Contents/MacOS/Rotae" --render-clean "$RUNNER_TEMP/pictures" "$PWD/tests/fixtures/portrait.jpg" "$PWD/tests/fixtures/ocr-private.png"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && matrix.os == 'macos-26'
+        with:
+          name: clean-window-mac
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
 
   # licences, banned or duplicated sources and RustSec advisories, from src-tauri/deny.toml
   deny:

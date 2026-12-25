@@ -115,6 +115,9 @@ public struct EngineEvent: Decodable {
     public var code: String?
     public var detail: String?
     public var lan: LanShare?
+    public var pages: [String]?
+    public var scan: CleanScan?
+    public var places: FoundPlaces?
     public struct LanShare: Decodable { public let url: String; public let qr: String; public let minutes: Int }
     public static func parse(_ line: Data) -> EngineEvent? { try? JSONDecoder().decode(EngineEvent.self, from: line) }
 }

@@ -11,6 +11,7 @@ enum Main {
         app.setActivationPolicy(.accessory)
         #if DEBUG
         if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--render" { renderForReview(CommandLine.arguments[2]); return }
+        if CommandLine.arguments.count > 4, CommandLine.arguments[1] == "--render-clean" { renderClean(CommandLine.arguments[2], portrait: CommandLine.arguments[3], card: CommandLine.arguments[4]); return }
         #endif
         let d = AppDelegate()
         app.delegate = d

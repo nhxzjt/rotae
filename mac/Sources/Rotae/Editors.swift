@@ -14,6 +14,7 @@ struct EditorHost: View {
         case "trim": TrimEditor(path: path, close: close)
         case "pages": PagesEditor(path: path, close: close)
         case "sign": SignEditor(path: path, close: close)
+        case "clean": CleanEditor(path: path, close: close)
         default: Text(tool)
         }
     }

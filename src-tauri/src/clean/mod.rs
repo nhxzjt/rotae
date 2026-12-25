@@ -206,8 +206,9 @@ pub fn scan(p: &Path) -> Result<Scan> {
                 match text_boxes(&im) {
                     Ok((v, unsure)) => {
                         text_note = Some(format!(
-                            "Text in the picture was read: {} found. Reading can miss text, and it reads English and most Latin writing well and Vietnamese less well. Look for more yourself.{}",
+                            "Text in the picture was read: {} found. {} Look for more yourself.{}",
                             if v.is_empty() { "no private items".to_string() } else { format!("{} thing{}", v.len(), if v.len() == 1 { "" } else { "s" }) },
+                            sight::HOW_WELL,
                             if unsure > 0 { format!(" {unsure} line{} could only be read with doubt.", if unsure == 1 { "" } else { "s" }) } else { String::new() }
                         ));
                         private.extend(v);

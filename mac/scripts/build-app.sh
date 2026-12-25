@@ -25,6 +25,8 @@ fi
 cp engine/resources/bin/libpdfium.dylib "$APP/Contents/Frameworks/"
 cp Resources/Info.plist "$APP/Contents/"
 python3 scripts/gen-strings.py ../src/i18n.js Resources/vi-extra.txt "$APP/Contents/Resources/vi.lproj/Localizable.strings"
+mkdir -p "$APP/Contents/Resources/words"
+for f in i18n-clean i18n places boxes; do cp "../src/$f.js" "$APP/Contents/Resources/words/"; done
 # The icon: layered Liquid Glass where Xcode can compile it (it also writes the .icns older
 # systems use); the flat picture otherwise.
 if xcrun --find actool >/dev/null 2>&1 && xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon --platform macosx --minimum-deployment-target 14.0 --output-partial-info-plist "$(mktemp -d)/icon.plist" >/dev/null 2>&1 && [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then

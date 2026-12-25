@@ -1,5 +1,11 @@
 //! Engine messages are plain English; the app needs stable codes to show a localized fix.
 const RULES: &[(&str, &str)] = &[
+    ("protected with a password", "pdf_locked"),
+    ("no copy was", "no_copy"),
+    ("none was written", "no_copy"),
+    ("it was not kept", "no_copy"),
+    ("the copy could not be saved", "no_copy"),
+    ("Clean does not know this kind", "wrong_kind"),
     // nothing was wrong with the file: there was simply nothing to do
     ("already has text", "already_text"),
     ("nothing private found", "nothing_private"),

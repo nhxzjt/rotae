@@ -318,6 +318,8 @@ func explain(_ code: String) -> (why: String, how: String, addon: Bool) {
     case "not_private_network": return ("This Mac isn’t on a private Wi-Fi or home network right now, so the phone link wasn’t opened.", "Join the same Wi-Fi as the phone, or turn off the VPN.", false)
     case "animated_unsupported": return ("This picture is animated; the action would keep only its first frame.", "Convert it to MP4 or WebM video first if you want to keep the animation.", false)
     case "too_big": return ("The file or picture is too big for this action.", "Make it smaller first.", false)
+    case "no_copy": return ("Rotae did not make a copy, and your file was not changed.", "The line below says why.", false)
+    case "pdf_locked": return ("This PDF is protected with a password.", "Take the password off first with Unlock, then try again.", false)
     case "bad_pdf": return ("This PDF couldn’t be opened.", "It may be damaged or password-protected.", false)
     case "bad_image": return ("This picture couldn’t be read.", "It may be damaged, or not really a picture.", false)
     case "bad_archive": return ("This archive couldn’t be extracted.", "It may be damaged or use an unsupported format.", false)

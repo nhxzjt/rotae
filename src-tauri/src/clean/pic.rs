@@ -563,10 +563,10 @@ pub const LOOKED: &[&str] = &[
     "data hidden after the picture",
     "Content Credentials (C2PA)",
     "the name of the colour profile",
-    "faces and QR codes in the picture (with the AI add-on for faces)",
+    super::sight::IN_PICTURE,
 ];
 pub const NOT_LOOKED: &[&str] = &[
-    "what is written or shown in the picture itself, except faces and QR codes",
+    super::sight::NOT_IN_PICTURE,
     "details inside the colour profile beyond its name",
     "TIFF, HEIC and other picture formats (not supported)",
     "animated pictures (cannot be covered)",

@@ -242,8 +242,8 @@ struct ActivityView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(T(r.title)).font(.headline)
                         Text(r.paths.map { ($0 as NSString).lastPathComponent }.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        ForEach(r.notes.prefix(3), id: \.self) { Text($0).font(.caption).textSelection(.enabled) }
-                        if r.state == .failed || r.state == .partial { Text(T(explain(r.code ?? "").why)).font(.caption).foregroundStyle(.red); if let e = r.error { Text(e).font(.caption2.monospaced()).lineLimit(2).textSelection(.enabled) } }
+                        ForEach(r.notes.prefix(3), id: \.self) { Text(TC($0)).font(.caption).textSelection(.enabled) }
+                        if r.state == .failed || r.state == .partial { Text(T(explain(r.code ?? "").why)).font(.caption).foregroundStyle(.red); if let e = r.error { Text(TC(e)).font(.caption2.monospaced()).lineLimit(2).textSelection(.enabled) } }
                     }
                     Spacer()
                     VStack(alignment: .trailing) {

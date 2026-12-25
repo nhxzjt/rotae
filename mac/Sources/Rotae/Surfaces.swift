@@ -245,7 +245,7 @@ struct DoneRow: View {
                 if let p = paths.first { ThumbView(path: p, size: 44).overlay(FileDragHandle(paths: paths)) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(r.state == .failed ? "\(T("Couldn't finish")): \(T(r.title))" : T(r.title)).font(.headline).lineLimit(2)
-                    if r.state != .failed, let n = r.notes.first { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    if r.state != .failed, let n = r.notes.first { Text(TC(n)).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                     if let d = delta { Text(d).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
@@ -254,7 +254,7 @@ struct DoneRow: View {
             if r.state == .failed || r.state == .partial {
                 Text(T(ex.why)).font(.callout)
                 Text(T(ex.how)).font(.caption).foregroundStyle(.secondary)
-                if let d = r.error, r.code == "unknown" || r.code == "ffmpeg_failed" { Text(d).font(.caption2.monospaced()).lineLimit(3).textSelection(.enabled) }
+                if let d = r.error, ["unknown", "ffmpeg_failed", "no_copy"].contains(r.code) { Text(TC(d)).font(.caption2.monospaced()).lineLimit(3).textSelection(.enabled) }
             }
             HStack {
                 if !paths.isEmpty {

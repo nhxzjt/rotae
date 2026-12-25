@@ -7,6 +7,10 @@ use image::{DynamicImage, RgbImage};
 pub const NO_READER: &str = "Text in the picture is not read: the AI add-on is not installed (Settings, Add-ons).";
 pub const NO_FACES: &str = "Faces are not looked for: the AI add-on is not installed (Settings, Add-ons).";
 
+pub const IN_PICTURE: &str = "faces and QR codes in the picture (with the AI add-on for faces)";
+pub const NOT_IN_PICTURE: &str = "what is written or shown in the picture itself, except faces and QR codes";
+pub const HOW_WELL: &str = "Reading can miss text, and it reads English and most Latin writing well and Vietnamese less well.";
+
 pub fn can_read() -> bool {
     addons::tool_path("ai").is_some() && [ocr::DET, ocr::REC].iter().all(|m| addons::tool_file("ai", m).is_some())
 }

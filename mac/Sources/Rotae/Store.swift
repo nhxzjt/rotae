@@ -16,6 +16,15 @@ func T(_ s: String) -> String {
     if t == s, let r = s.range(of: " · ") { return T(String(s[..<r.lowerBound])) + s[r.lowerBound...] }
     return t
 }
+enum Words {
+    static let all: Sentences? = Bundle.main.resourceURL.flatMap { Sentences(folder: $0.appendingPathComponent("words")) }
+}
+func TC(_ s: String) -> String {
+    let lang = forcedLang ?? Store.shared.state.lang
+    guard lang == "vi" || (lang == "system" && systemIsVietnamese) else { return s }
+    let own = T(s)
+    return own == s ? Words.all?.vietnamese(s) ?? s : own
+}
 /// A label made of parts, like "Convert › JPG": each part is translated on its own.
 func TL(_ s: String) -> String { s.components(separatedBy: " › ").map(T).joined(separator: " › ") }
 

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppIntents
 import AppKit
+import PDFKit
 import SDCore
 import SwiftUI
 
@@ -45,6 +46,88 @@ func renderForReview(_ dir: String) {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
     save(hub, "hub-wheel")
     exit(0)
+}
+
+func letter(_ path: String) {
+    var box = CGRect(x: 0, y: 0, width: 420, height: 595)
+    let c = CGContext(URL(fileURLWithPath: path) as CFURL, mediaBox: &box, nil)!
+    let pages = [["Contract of employment", "Between Harbour Bakery and Maria Keller", "Monthly pay: 4,250 dollars", "Start: 2 March"], ["Duties", "Maria Keller runs the morning shift.", "Holiday: 25 days"], ["Signatures", "For the bakery", "Maria Keller"]]
+    for lines in pages {
+        c.beginPDFPage(nil)
+        for (i, l) in lines.enumerated() {
+            let t = CTLineCreateWithAttributedString(NSAttributedString(string: l, attributes: [.font: NSFont(name: "Helvetica", size: i == 0 ? 20 : 13)!]))
+            c.textPosition = CGPoint(x: 48, y: 520 - Double(i) * 34)
+            CTLineDraw(t, c)
+        }
+        c.endPDFPage()
+    }
+    c.closePDF()
+}
+
+func renderClean(_ dir: String, portrait: String, card: String) {
+    var wrong: [String] = []
+    func wait(_ what: String, _ done: () -> Bool) {
+        let end = Date().addingTimeInterval(60)
+        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        if !done() { wrong.append("waited too long for \(what)") }
+    }
+    func open(_ m: CleanModel, _ name: String, dark: Bool) {
+        let v = NSHostingView(rootView: CleanEditor(path: m.path, model: m) {}.tint(Store.shared.accent))
+        v.frame = NSRect(x: 0, y: 0, width: 1100, height: 760)
+        let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        w.contentView = v
+        wait("the picture of \(name)") { m.stage != nil }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        v.layoutSubtreeIfNeeded()
+        let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+        w.appearance?.performAsCurrentDrawingAppearance { v.cacheDisplay(in: v.bounds, to: r) }
+        let out = NSImage(size: v.bounds.size)
+        out.lockFocus(); (dark ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.95, alpha: 1)).setFill(); v.bounds.fill(); r.draw(in: v.bounds); out.unlockFocus()
+        try? NSBitmapImageRep(data: out.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+    }
+    func scanned(_ path: String) -> CleanModel {
+        let m = CleanModel(path: path)
+        m.begin()
+        wait("the look into \(path)") { m.scan != nil || m.trouble != nil }
+        if let t = m.trouble { wrong.append("\(path): \(t.why) \(t.detail)") }
+        return m
+    }
+    if Words.all == nil { wrong.append("the shared sentences are not in the app") }
+    forcedLang = "en"
+    let face = scanned(portrait)
+    print("CLEAN faces \(face.areas.filter(\.face).count) findings \(face.scan?.report.findings.count ?? -1) \(face.scan?.facesNote ?? "") \(face.foundNote)")
+    if face.areas.filter(\.face).count != 1 { wrong.append("one face was expected") }
+    face.picked = face.areas.first?.id
+    open(face, "clean-face", dark: true)
+    let number = scanned(card)
+    print("CLEAN private \(number.areas.map(\.label)) \(number.scan?.textNote ?? "")")
+    if number.areas.count != 1 || !number.areas[0].label.contains("card") { wrong.append("one card number was expected") }
+    open(number, "clean-card", dark: false)
+    let pdf = "\(dir)/Contract.pdf"
+    letter(pdf)
+    let doc = scanned(pdf)
+    wait("the first page") { doc.stage != nil }
+    doc.add([0.42, 0.169, 0.21, 0.035])
+    wait("the other places") { !doc.searching }
+    print("CLEAN pages \(doc.pageCount) words \(doc.found?.words ?? []) groups \(doc.found?.groups.map { "\($0.word):\($0.places.map(\.page))" } ?? []) \(doc.searchFailed ?? "")")
+    if doc.pageCount != 3 || doc.found?.groups.isEmpty != false { wrong.append("the name was expected on other pages") }
+    open(doc, "clean-pdf", dark: false)
+    forcedLang = "vi"
+    open(doc, "clean-pdf-vi", dark: true)
+    if let g = doc.found?.groups { doc.cover(g) }
+    let before = Set((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [])
+    var over: Job?
+    Jobs.shared.onFinished = { over = $0 }
+    Jobs.shared.queue([pdf], doc.action, title: "Cleaning")
+    wait("the copy") { over != nil }
+    let made = Set((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).subtracting(before)
+    print("CLEAN copy \(over?.state.rawValue ?? "none") \(made.sorted()) \(over?.notes.map(TC) ?? []) \(over?.errors.map(\.detail) ?? [])")
+    let text = made.first.flatMap { PDFDocument(url: URL(fileURLWithPath: "\(dir)/\($0)")) }.map { ($0.string ?? "", $0.pageCount) }
+    if over?.state != .done || text?.1 != 3 || text?.0.contains("Keller") != false { wrong.append("a copy of three pages without the name was expected, got \(text?.0 ?? "nothing")") }
+    for w in wrong { print("CLEAN WRONG \(w)") }
+    print(wrong.isEmpty ? "clean window ok" : "clean window FAILED")
+    exit(wrong.isEmpty ? 0 : 1)
 }
 
 /// Debug builds only: puts the real surfaces on screen in a fixed state, to be photographed.

@@ -7,6 +7,10 @@ use serde::Deserialize;
 pub const NO_READER: &str = "Text in the picture is not read: a part of Rotae is missing. Install Rotae again.";
 pub const NO_FACES: &str = "Faces are not looked for: a part of Rotae is missing. Install Rotae again.";
 
+pub const IN_PICTURE: &str = "faces, QR codes and private details in the text of the picture";
+pub const NOT_IN_PICTURE: &str = "what else is written or shown in the picture itself";
+pub const HOW_WELL: &str = "Reading can miss text.";
+
 const EDGE: f32 = 0.1;
 
 #[derive(Deserialize)]

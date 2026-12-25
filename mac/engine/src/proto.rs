@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const VERSION: u32 = 1;
+const PAGE_WIDTH: u32 = 800;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +25,8 @@ struct Request {
     verb: String,
     #[serde(default)]
     pages: Vec<engines::CoverPage>,
+    #[serde(default)]
+    page: u32,
     #[serde(default)]
     unattended: bool,
     bin_dir: Option<PathBuf>,
@@ -151,6 +154,10 @@ pub fn serve() -> i32 {
         "share_lan" => share_lan(req.paths),
         "share_r2" => share_r2(req.paths),
         "disguise" => disguise(req.paths),
+        "pdf_page" => about(&req.paths, "pages", |p| {
+            let path = p.to_string_lossy().into_owned();
+            tauri::async_runtime::block_on(engines::pdf::pdf_thumbs(path, PAGE_WIDTH, None, Some(req.page))).map_err(anyhow::Error::msg)
+        }),
         "clean_scan" => about(&req.paths, "scan", crate::clean::scan),
         "clean_elsewhere" => about(&req.paths, "places", |p| crate::clean::elsewhere(p, &req.pages, &|| STOPPING.load(Ordering::SeqCst))),
         _ => run_action(req.paths, req.action, req.unattended),

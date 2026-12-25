@@ -79,5 +79,40 @@ let again = menuFor(img, prefs: WheelPrefs(), recipes: [], commands: [], apps: [
 check(again.center.action?["level"]?.string == "high", "repeat last: \(again.center.label)")
 check(menuFor(img, prefs: WheelPrefs(), recipes: [], commands: [], apps: [], tools: [], now: 0, last: "watermark|watermark").center.action?["to"]?.string == "jpg", "repeat last skips what asks")
 check(menuFor(img, prefs: WheelPrefs(), recipes: [], commands: [], apps: [], tools: [], now: 0, last: "gone|gone").center.action?["to"]?.string == "jpg", "repeat last survives a stale note")
+check(leaves(s1.items).contains { $0.editor == "clean" && $0.label == "Clean" }, "one picture opens the Clean window")
+let several = menuFor(["/tmp/a.png", "/tmp/b.png"], prefs: WheelPrefs(), recipes: [], commands: [], apps: [], tools: [], now: 0)
+check(leaves(several.items).contains { $0.id == "clean" && $0.action?["op"]?.string == "clean" }, "several pictures are cleaned at once")
+for name in ["a.pdf", "a.docx", "a.xlsx", "a.pptx", "a.mp4", "a.mp3"] {
+    check(leaves(menuFor(["/tmp/\(name)"], prefs: WheelPrefs(), recipes: [], commands: [], apps: [], tools: [], now: 0).items).contains { $0.editor == "clean" }, "\(name) opens the Clean window")
+}
+check(leaves(menuFor(["/tmp/a.heic"], prefs: WheelPrefs(), recipes: [], commands: [], apps: [], tools: [], now: 0).items).contains { $0.id == "clean" && $0.action?["op"]?.string == "strip_metadata" }, "other pictures keep Remove info")
+check(!unattendedAllowed(act("clean")), "Clean never runs unattended")
+
+let drawn = [Area([0.1, 0.2, 0.3, 0.1], page: 2), Area([0, 0, 1, 0.5], page: 0), Area([0.5, 0.5, 0.1, 0.1], page: 2)]
+check(byPage(drawn).map(\.page) == [2, 0] && byPage(drawn)[0].rects.count == 2, "areas are kept by page")
+var picks = CleanChoices(); picks.wholeLines = true
+let sent = String(data: try! JSONEncoder().encode(cleanAction(drawn, picks, pdf: true)), encoding: .utf8)!
+check(sent.contains("\"whole_lines\":true") && sent.contains("\"page\":2") && sent.contains("\"boxes\":[]") && !sent.contains("every_page"), "a PDF is sent page by page: \(sent)")
+picks.faceStyle = "blur"
+let shot = String(data: try! JSONEncoder().encode(cleanAction([Area([0, 0, 0.5, 0.5], face: true), Area([0, 0, 0.1, 0.1])], picks, pdf: false)), encoding: .utf8)!
+check(shot.contains("\"style\":\"blur\"") && shot.contains("\"style\":\"fill\"") && !shot.contains("\"pages\""), "only faces take the chosen style: \(shot)")
+check(moved([0.8, 0.1, 0.2, 0.2], dx: 0.5, dy: -0.5) == [0.8, 0, 0.2, 0.2] && resized([0.8, 0.1, 0.1, 0.2], dx: 0.5, dy: -1) == [0.8, 0.1, 1 - 0.8, smallestArea], "areas stay inside the picture")
+let answer = #"{"event":"places","places":{"words":["Keller"],"groups":[{"word":"Keller","again":false,"places":[{"page":1,"rects":[[0.1,0.1,0.2,0.05]]},{"page":2,"rects":[[0.1,0.1,0.2,0.05]]}]}],"pages":3,"read":3,"more":false,"unread":[],"in_name":null}}"#
+let elsewhere = EngineEvent.parse(Data(answer.utf8))?.places
+check(elsewhere?.groups.first?.places.count == 2 && elsewhere?.inName == nil, "decode the other places")
+let looked = #"{"event":"scan","scan":{"report":{"format":"JPEG","findings":[{"kind":"location","label":"GPS position","detail":"1, 2","removable":true}],"looked":["a"],"not_looked":["b"]},"faces":[[0.1,0.1,0.2,0.2]],"faces_note":null,"picture":true,"private":[{"rect":[0,0,0.1,0.1],"label":"Phone number"}],"text_note":null}}"#
+check(EngineEvent.parse(Data(looked.utf8))?.scan?.hidden.first?.label == "Phone number", "decode what a picture gives away")
+let shared = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "../src")
+if let w = Sentences(folder: shared) {
+    check(w.vietnamese("Found at 2 other places without an area.") == "Còn 2 chỗ khác chưa che.", w.vietnamese("Found at 2 other places without an area."))
+    check(w.vietnamese("2. Looks like a payment card number") == "2. Có vẻ là số thẻ thanh toán", w.vietnamese("2. Looks like a payment card number"))
+    check(w.vietnamese("words nobody translated") == "words nobody translated", "unknown words stay")
+    check(w.areas([Area([0, 0, 1, 1], face: true), Area([0, 0, 1, 1])]) == "1 face and 1 area added by hand", w.areas([Area([0, 0, 1, 1], face: true), Area([0, 0, 1, 1])]))
+    check(w.nudge([0.5, 0.5, 0.1, 0.1], "ArrowLeft", shift: true, resize: false) == [0.48, 0.5, 0.1, 0.1], "arrow keys: \(w.nudge([0.5, 0.5, 0.1, 0.1], "ArrowLeft", shift: true, resize: false))")
+    check(w.describe("Face", [0.1, 0.2, 0.3, 0.4]).hasPrefix("Face, 10 percent from the left"), "what a screen reader says")
+    let said = elsewhere.flatMap { w.places($0) }
+    check(said?.summary == "Found at 2 other places without an area." && said?.groups.first?.count == 2 && said?.warnings.isEmpty == true, "what is said about other places: \(String(describing: said))")
+    check(w.centred() == [0.35, 0.4, 0.3, 0.2] && !w.samePicture().isEmpty && w.found([], looked: false).hasPrefix("Found no areas"), "shared texts")
+} else { check(false, "the shared sentences of the window could not be read from \(shared.path)") }
 print(failed == 0 ? "selftest ok" : "selftest FAILED: \(failed)")
 exit(failed == 0 ? 0 : 1)
