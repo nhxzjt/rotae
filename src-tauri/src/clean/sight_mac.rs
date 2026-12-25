@@ -53,3 +53,41 @@ pub fn faces(img: &DynamicImage) -> Result<Vec<[f32; 4]>> {
 pub fn need() {
     assert!(native::path().is_some(), "SD_NATIVE must name the sd-native program");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(name: &str) -> Vec<Line> {
+        need();
+        lines(&image::open(crate::testdir::fixtures().join(name)).unwrap().to_rgb8()).unwrap()
+    }
+
+    #[test]
+    fn vietnamese_letters_with_tone_marks_are_read() {
+        let all: String = read("ocr-vi.png").iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+        assert!(all.contains("Nguyễn Văn") && all.contains("phường Tân Định"), "{all}");
+        assert!(all.contains("Hóa đơn số 20418") && all.contains("ba mươi ngày"), "{all}");
+    }
+
+    #[test]
+    fn every_character_has_its_place_on_the_line() {
+        let all = read("ocr-private.png");
+        assert!(all.len() >= 3, "{all:?}");
+        for l in &all {
+            assert_eq!(l.cells.len(), l.text.chars().count(), "{l:?}");
+            assert!(l.cells.iter().all(|c| 0.0 <= c[0] && c[0] <= c[1] && c[1] <= 1.0), "{l:?}");
+            assert!(l.cells.windows(2).all(|w| w[0][0] <= w[1][0]), "{l:?}");
+        }
+        assert!(all.iter().any(|l| l.text.contains(' ') && l.cells[0][1] < 0.9), "words have places of their own: {all:?}");
+    }
+
+    #[test]
+    fn a_face_is_found_where_it_is() {
+        need();
+        let all = faces(&image::open(crate::testdir::fixtures().join("portrait.jpg")).unwrap()).unwrap();
+        assert_eq!(all.len(), 1, "{all:?}");
+        let [l, t, r, b] = all[0];
+        assert!(0.0 <= l && l < r && r <= 1.0 && 0.0 <= t && t < b && b <= 1.0 && t < 0.5, "{all:?}");
+    }
+}
