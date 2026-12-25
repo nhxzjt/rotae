@@ -138,11 +138,6 @@ jobs:
       # Compress PDF on the Mac uses qpdf from Homebrew
       - run: brew install qpdf
       - run: mac/scripts/fetch-pdfium.sh
-      - run: rustup component add clippy
-      - run: cargo clippy --all-targets --locked -- -D warnings
-        working-directory: mac/engine
-      - run: SD_NATIVE="$PWD/../.build/release/sd-native" cargo test --locked
-        working-directory: mac/engine
       - name: Build the app bundle
         run: mac/scripts/build-app.sh
       - name: The shipping build has the current design, icon and Shortcuts actions
@@ -169,6 +164,13 @@ jobs:
           name: clean-window-mac
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
+      - run: rustup component add clippy
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: mac/engine
+      - run: SD_NATIVE="$PWD/../.build/release/sd-native" cargo test --locked
+        working-directory: mac/engine
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: 1
 
   # licences, banned or duplicated sources and RustSec advisories, from src-tauri/deny.toml
   deny:

@@ -65,6 +65,10 @@ func letter(_ path: String) {
 }
 
 func renderClean(_ dir: String, portrait: String, card: String) {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    NSApp.setActivationPolicy(.accessory)
+    NSApp.finishLaunching()
+    Toasts.shared.attach()
     var wrong: [String] = []
     func wait(_ what: String, _ done: () -> Bool) {
         let end = Date().addingTimeInterval(60)
@@ -75,16 +79,30 @@ func renderClean(_ dir: String, portrait: String, card: String) {
         let v = NSHostingView(rootView: CleanEditor(path: m.path, model: m) {}.tint(Store.shared.accent))
         v.frame = NSRect(x: 0, y: 0, width: 1100, height: 760)
         let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         w.contentView = v
+        w.isReleasedWhenClosed = false
+        w.orderFrontRegardless()
+        defer { w.orderOut(nil) }
         wait("the picture of \(name)") { m.stage != nil }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        let file = "\(dir)/\(name).png"
+        let shot = Process()
+        shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        shot.arguments = ["-x", "-o", "-l\(w.windowNumber)", file]
+        if (try? shot.run()) != nil {
+            let end = Date().addingTimeInterval(15)
+            while shot.isRunning, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            if shot.isRunning { shot.terminate() }
+        }
+        if FileManager.default.fileExists(atPath: file) { print("CLEAN picture \(name) of the window"); return }
+        print("CLEAN picture \(name) drawn again")
         v.layoutSubtreeIfNeeded()
         let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
-        w.appearance?.performAsCurrentDrawingAppearance { v.cacheDisplay(in: v.bounds, to: r) }
+        NSApp.effectiveAppearance.performAsCurrentDrawingAppearance { v.cacheDisplay(in: v.bounds, to: r) }
         let out = NSImage(size: v.bounds.size)
         out.lockFocus(); (dark ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.95, alpha: 1)).setFill(); v.bounds.fill(); r.draw(in: v.bounds); out.unlockFocus()
-        try? NSBitmapImageRep(data: out.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        try? NSBitmapImageRep(data: out.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
     }
     func scanned(_ path: String) -> CleanModel {
         let m = CleanModel(path: path)
@@ -108,7 +126,7 @@ func renderClean(_ dir: String, portrait: String, card: String) {
     letter(pdf)
     let doc = scanned(pdf)
     wait("the first page") { doc.stage != nil }
-    doc.add([0.42, 0.169, 0.21, 0.035])
+    doc.add([0.505, 0.158, 0.2, 0.034])
     wait("the other places") { !doc.searching }
     print("CLEAN pages \(doc.pageCount) words \(doc.found?.words ?? []) groups \(doc.found?.groups.map { "\($0.word):\($0.places.map(\.page))" } ?? []) \(doc.searchFailed ?? "")")
     if doc.pageCount != 3 || doc.found?.groups.isEmpty != false { wrong.append("the name was expected on other pages") }
