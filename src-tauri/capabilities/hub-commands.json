@@ -17,6 +17,7 @@
     "allow-get-history",
     "allow-get-settings",
     "allow-hub-take",
+    "allow-jobs-left",
     "allow-open-editor",
     "allow-open-hub",
     "allow-open-link",

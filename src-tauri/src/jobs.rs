@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
         mpsc::{channel, Sender},
         Mutex,
     },
@@ -160,6 +160,7 @@ pub fn start(app: AppHandle) -> Queue {
                 crate::naming::discard();
                 crashed(&app, id, &title, &paths);
             }
+            WAITING_OR_RUNNING.fetch_sub(1, Ordering::SeqCst);
         }
     });
     Queue(Mutex::new(tx))
@@ -205,6 +206,7 @@ fn run(app: &AppHandle, job: Job) {
         crate::naming::begin();
         match engines::run(unit, &job.action, &progress) {
             Ok(out) => {
+                crate::watch::made(&out);
                 crate::naming::finish();
                 outputs.extend(out)
             }
@@ -218,7 +220,6 @@ fn run(app: &AppHandle, job: Job) {
     let done = total - errors.len();
     let error = (!errors.is_empty()).then(|| errors.join("\n"));
     crate::log(&format!("job {} done: {outputs:?} errors: {errors:?}", job.id));
-    crate::watch::made(&outputs);
     let notes = engines::take_notes();
     let note = (!notes.is_empty()).then(|| notes.join("\n"));
     let state = if done == 0 { "error" } else { "done" };
@@ -255,6 +256,13 @@ pub async fn run_action(app: AppHandle, window: tauri::WebviewWindow, paths: Vec
     queue(&app, paths.into_iter().map(PathBuf::from).collect(), action, title)
 }
 
+static WAITING_OR_RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+#[tauri::command]
+pub fn jobs_left() -> usize {
+    WAITING_OR_RUNNING.load(Ordering::SeqCst)
+}
+
 /// Adds a job to the queue and shows the toast.
 pub fn queue(app: &AppHandle, paths: Vec<PathBuf>, action: Action, title: String) -> Result<u64, String> {
     use tauri::Manager;
@@ -270,7 +278,11 @@ pub fn queue(app: &AppHandle, paths: Vec<PathBuf>, action: Action, title: String
     }
     let id = ID.fetch_add(1, Ordering::Relaxed);
     crate::windows::show_toast(app);
-    app.state::<Queue>().0.lock().unwrap_or_else(|e| e.into_inner()).send(Job { id, title, paths, action }).map_err(|e| e.to_string())?;
+    WAITING_OR_RUNNING.fetch_add(1, Ordering::SeqCst);
+    if let Err(e) = app.state::<Queue>().0.lock().unwrap_or_else(|e| e.into_inner()).send(Job { id, title, paths, action }) {
+        WAITING_OR_RUNNING.fetch_sub(1, Ordering::SeqCst);
+        return Err(e.to_string());
+    }
     Ok(id)
 }
 

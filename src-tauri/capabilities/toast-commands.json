@@ -9,6 +9,7 @@
     "allow-drag-icon",
     "allow-get-history",
     "allow-get-settings",
+    "allow-jobs-left",
     "allow-open-hub",
     "allow-open-link",
     "allow-report-bug",

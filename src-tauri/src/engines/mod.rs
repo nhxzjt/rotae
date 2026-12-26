@@ -12,6 +12,8 @@ pub mod imagex;
 pub mod magic;
 pub mod media;
 pub mod office;
+#[cfg(windows)]
+pub mod pack;
 pub mod pdf;
 pub mod pdfwrite;
 pub mod pdfx;
@@ -22,6 +24,8 @@ pub mod security;
 mod tests;
 pub mod text;
 pub mod tools;
+#[cfg(windows)]
+pub mod unpack;
 
 use crate::naming::{kind, Kind};
 use anyhow::{bail, Result};
@@ -336,21 +340,25 @@ fn chain(paths: &[PathBuf], steps: &[Action], progress: Progress) -> Result<Vec<
     // what a custom command made is a guess (whatever appeared in the folder meanwhile, maybe a
     // download that finished): those files are never cleaned up as in-between results
     let mut guessed: Vec<PathBuf> = Vec::new();
+    let (mut nothing_gained, mut only_reported) = (None, false);
     for (k, step) in steps.iter().enumerate() {
         let units: Vec<Vec<PathBuf>> = if is_group(step) { vec![cur.clone()] } else { cur.iter().map(|p| vec![p.clone()]).collect() };
         let mut next = Vec::new();
         for u in units {
             let r = run(&u, step, &|p| progress((k as f32 + p) / n));
             // "there was nothing to do" must not sink a recipe: the file goes on as it is
-            #[cfg(target_os = "macos")]
             let r = match r {
-                Err(e) if k > 0 && crate::errors::code(&e.to_string()) == "already_small" => Ok(u.clone()),
+                Err(e) if steps.len() > 1 && already_small(&e) => {
+                    nothing_gained = Some(e);
+                    Ok(u.clone())
+                }
                 o => o,
             };
             next.extend(r?);
         }
         // steps that only copy or report (hash, copy path…) pass their input on
         if next.is_empty() {
+            only_reported = true;
             next = cur.clone();
         }
         if matches!(step, Action::Custom { .. }) {
@@ -363,7 +371,24 @@ fn chain(paths: &[PathBuf], steps: &[Action], progress: Progress) -> Result<Vec<
     for p in made.iter().filter(|p| !cur.contains(p) && !guessed.contains(p)) {
         let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
     }
-    Ok(cur.into_iter().filter(|p| !paths.contains(p)).collect())
+    let results: Vec<PathBuf> = cur.into_iter().filter(|p| !paths.contains(p)).collect();
+    match nothing_gained {
+        Some(e) if results.is_empty() && !only_reported => Err(e),
+        _ => Ok(results),
+    }
+}
+
+fn already_small(e: &anyhow::Error) -> bool {
+    let e = e.to_string();
+    e.contains("already as small") || e.contains("already small")
+}
+
+pub(crate) fn kept_if_smaller(src: &std::path::Path, out: PathBuf) -> Result<PathBuf> {
+    if std::fs::metadata(&out)?.len() >= std::fs::metadata(src)?.len() {
+        let _ = std::fs::remove_file(&out);
+        bail!("this file is already as small as it gets");
+    }
+    Ok(out)
 }
 
 /// Runs a user-defined command on one file, from the file's folder.

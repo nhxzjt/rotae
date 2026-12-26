@@ -232,7 +232,7 @@ const VI = {
   'Reading PE header': 'Đang đọc PE header', 'Extracting strings': 'Đang tách chuỗi', 'Verifying signature': 'Đang kiểm tra chữ ký số',
   'Opening in Windows Sandbox': 'Đang mở trong Windows Sandbox', 'Running capa': 'Đang chạy capa', 'Running FLOSS': 'Đang chạy FLOSS',
   'YARA scan': 'Quét YARA', 'Scanning with YARA': 'Đang quét bằng YARA', Unpacking: 'Đang giải nén', Extracting: 'Đang giải nén', 'All…': 'Tất cả…',
-  Installing: 'Đang cài', 'Installing…': 'Đang cài…', Install: 'Cài', Later: 'Để sau', Update: 'Cập nhật', Report: 'Báo lỗi',
+  Installing: 'Đang cài', 'Waiting for the running action to finish…': 'Đang đợi việc đang chạy xong…', 'Installing…': 'Đang cài…', Install: 'Cài', Later: 'Để sau', Update: 'Cập nhật', Report: 'Báo lỗi',
   'Updates are signed and installed in a few seconds.': 'Bản cập nhật có chữ ký và cài trong vài giây.',
 
   // editors

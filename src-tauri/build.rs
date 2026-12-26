@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "get_history",
     "get_settings",
     "hub_take",
+    "jobs_left",
     "office_ok",
     "open_editor",
     "open_hub",

@@ -1,20 +1,13 @@
 //! Word (.docx) to Markdown without Office: headings, bold/italic, lists, tables and line breaks.
 
-use crate::naming::{out_path, temp_file};
+use crate::naming::out_path;
 use anyhow::{Context, Result};
 use quick_xml::events::Event;
 use std::path::{Path, PathBuf};
 
 pub fn to_markdown(src: &Path) -> Result<PathBuf> {
-    // a .docx is a zip; Windows' tar reads zips
-    let dir = temp_file("docx");
-    std::fs::create_dir_all(&dir)?;
-    let r = super::files::untar_one(src, &dir, "word/document.xml").and_then(|_| {
-        let xml = super::files::read_capped(&dir.join("word").join("document.xml"), 200)?;
-        String::from_utf8(xml).ok().context("not a Word document")
-    });
-    let _ = std::fs::remove_dir_all(&dir);
-    let md = convert(&r?)?;
+    let xml = String::from_utf8(super::files::office_part(src, "word/document.xml", 200)?).ok().context("not a Word document")?;
+    let md = convert(&xml)?;
     let out = out_path(src, None, "md");
     std::fs::write(&out, md)?;
     Ok(out)

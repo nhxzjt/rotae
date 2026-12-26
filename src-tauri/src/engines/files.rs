@@ -2,7 +2,7 @@
 
 use super::{Action, Progress};
 use crate::naming::{out_path, stem, unique};
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{
     io::Read,
@@ -17,7 +17,7 @@ pub fn is_group(action: &Action) -> bool {
 
 pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec<PathBuf>> {
     match action {
-        Action::Zip => zip(paths).map(|p| vec![p]),
+        Action::Zip => zip(paths, progress).map(|p| vec![p]),
         Action::Hash => {
             let mut lines = Vec::new();
             for (i, p) in paths.iter().enumerate() {
@@ -65,6 +65,7 @@ pub fn read_capped(p: &Path, max_mb: u64) -> Result<Vec<u8>> {
 
 /// tar reads a name starting with `-` as an option and one starting with `@` as "add this
 /// archive's contents", so those get a `./` in front.
+#[cfg(any(test, not(windows)))]
 pub(crate) fn tar_member(name: &str) -> String {
     if name.starts_with(['-', '@']) {
         format!("./{name}")
@@ -96,7 +97,7 @@ fn tar() -> Command {
     Command::new("bsdtar")
 }
 
-fn zip(paths: &[PathBuf]) -> Result<PathBuf> {
+fn zip(paths: &[PathBuf], progress: Progress) -> Result<PathBuf> {
     let first = &paths[0];
     let dir = first.parent().context("no folder")?;
     let base = if paths.len() == 1 {
@@ -109,8 +110,20 @@ fn zip(paths: &[PathBuf]) -> Result<PathBuf> {
         dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Archive".into())
     };
     let out = unique(dir, &base, "zip");
+    #[cfg(windows)]
+    super::pack::zip(paths, &out, progress)?;
+    #[cfg(not(windows))]
+    {
+        let _ = progress;
+        pack(paths, &out)?;
+    }
+    Ok(out)
+}
+
+#[cfg(not(windows))]
+fn pack(paths: &[PathBuf], out: &Path) -> Result<()> {
     let mut cmd = tar();
-    cmd.arg("-a").arg("-c").arg("-f").arg(&out);
+    cmd.arg("-a").arg("-c").arg("-f").arg(out);
     for p in paths {
         cmd.arg("-C").arg(p.parent().context("no folder")?).arg(tar_member(&name(p)));
     }
@@ -118,7 +131,7 @@ fn zip(paths: &[PathBuf]) -> Result<PathBuf> {
     if !o.status.success() {
         bail!("zip failed: {}", String::from_utf8_lossy(&o.stderr).trim());
     }
-    Ok(out)
+    Ok(())
 }
 
 fn extract(src: &Path) -> Result<PathBuf> {
@@ -192,22 +205,32 @@ pub fn untar(src: &Path, dir: &Path) -> Result<()> {
     crate::native::check_archive(src, dir)?;
     let cap = unpack_cap(std::fs::metadata(src).map(|m| m.len()).unwrap_or(0));
     let watched = dir.to_path_buf();
-    let o = super::tools::output_checked(tar().arg("-x").arg("-f").arg(src).arg("-C").arg(dir), std::time::Duration::from_secs(1800), move || {
-        unpack_overrun(&watched, cap, MAX_UNPACKED_FILES)
-    })?;
+    let o = super::tools::output_checked(&mut unpacker(src, dir)?, std::time::Duration::from_secs(1800), move || unpack_overrun(&watched, cap, MAX_UNPACKED_FILES))?;
     if !o.status.success() {
         bail!("can't extract: {}", String::from_utf8_lossy(&o.stderr).trim());
     }
     Ok(())
 }
 
-/// Extracts just one member of an archive (a .docx's document.xml), whatever else is packed in it.
-pub fn untar_one(src: &Path, dir: &Path, member: &str) -> Result<()> {
-    let o = super::tools::output_within(tar().arg("-x").arg("-f").arg(src).arg("-C").arg(dir).arg(member), std::time::Duration::from_secs(120))?;
-    if !o.status.success() {
-        bail!("can't extract: {}", String::from_utf8_lossy(&o.stderr).trim());
+fn unpacker(src: &Path, dir: &Path) -> Result<Command> {
+    #[cfg(windows)]
+    if super::unpack::available() {
+        return super::unpack::command(src, dir);
     }
-    Ok(())
+    let mut cmd = tar();
+    cmd.arg("-x").arg("-f").arg(src).arg("-C").arg(dir);
+    Ok(cmd)
+}
+
+pub fn office_part(src: &Path, part: &str, max_mb: u64) -> Result<Vec<u8>> {
+    let mut package = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(src)?)).map_err(|e| anyhow!("can't open this as an Office file: {e}"))?;
+    let inside = package.by_name(part).map_err(|e| anyhow!("not an Office file: {e}"))?;
+    let mut data = Vec::new();
+    inside.take((max_mb << 20) + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > max_mb << 20 {
+        bail!("this file is too big for this (over {max_mb} MB)");
+    }
+    Ok(data)
 }
 
 pub fn sha256(p: &Path) -> Result<String> {

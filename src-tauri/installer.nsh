@@ -18,5 +18,7 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     RMDir /r "$LOCALAPPDATA\${PRODUCTNAME}\tools"
+    DeleteRegKey HKCU "Software\Classes\*\shell\Rotae"
+    DeleteRegKey HKCU "Software\Classes\Directory\shell\Rotae"
   ${EndIf}
 !macroend

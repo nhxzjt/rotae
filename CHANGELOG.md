@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.1
+
+- Zip and Extract work with names in every script. On a Windows set to English (or any language without the letters in question), zipping a file called "Báo cáo.txt", unpacking an archive with such a name inside, or converting a Word document in such a folder failed.
+- Zipping videos, photos, music and other packed files is many times faster: they are stored as they are instead of being squeezed a second time for nothing. Zip shows its progress.
+- Compress never leaves a copy that is larger than the original. When a picture, video or sound file is already as small as it gets, it says so, and a recipe goes on with the original.
+- Watched folders: a new file is noticed again when it has the name of an earlier one that was moved away, and a recipe no longer runs on files of a batch that is still being worked on.
+- Files opened from the right-click menu all arrive in the window, also when Windows hands over many of them slowly.
+- An update waits for a running action before it installs.
+- Rename: {date} is the date where you are, not the date in Greenwich.
+- A failed add-on download says why under its line.
+- Uninstalling on Windows also removes the entries in the right-click menu.
+
 ## 1.6.0
 
 - Rotae for Mac has the Clean window. It lists what a picture, PDF, Office, video or audio file gives away, covers areas of pictures and PDFs, looks for the covered words on the other pages, and keeps the copy only when the second look at it finds nothing you chose to remove. It is the same engine as on Windows and Linux. Faces and the text in a picture are found by macOS itself, so nothing more is downloaded.

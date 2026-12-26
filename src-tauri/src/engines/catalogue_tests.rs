@@ -19,15 +19,40 @@ fn sample(ext: &str, dir: &Path) -> PathBuf {
     let s = f.to_str().unwrap();
     match ext {
         "png" | "jpg" | "gif" => {
-            image::RgbImage::from_fn(240, 160, |x, y| image::Rgb([(x % 256) as u8, (y * 3 % 256) as u8, 120])).save(&f).unwrap();
+            let picture = image::RgbImage::from_fn(240, 160, |x, y| image::Rgb([(x % 256) as u8, (y * 3 % 256) as u8, 120]));
+            if ext == "jpg" {
+                let file = std::fs::File::create(&f).unwrap();
+                image::codecs::jpeg::JpegEncoder::new_with_quality(file, 100).encode_image(&picture).unwrap();
+            } else {
+                picture.save(&f).unwrap();
+            }
         }
         "svg" => std::fs::write(
             &f,
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#c33"/><circle cx="60" cy="40" r="25" fill="#fff"/></svg>"##,
         )
         .unwrap(),
-        "mp4" => ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=320x240:rate=15", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "3", "-shortest", "-pix_fmt", "yuv420p", s]),
-        "mp3" | "wav" => ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440", "-t", "3", s]),
+        "mp4" => ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=15",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440",
+            "-t",
+            "3",
+            "-shortest",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "2",
+            "-b:a",
+            "256k",
+            s,
+        ]),
+        "mp3" | "wav" => ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=440", "-t", "3", "-b:a", "320k", s]),
         "pdf" => {
             use pdfium_render::prelude::*;
             let pdfium = super::pdf::pdfium().unwrap();
@@ -52,7 +77,7 @@ fn sample(ext: &str, dir: &Path) -> PathBuf {
             std::fs::write(w.join("document.xml"), r#"<?xml version="1.0"?><w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Made up</w:t></w:r></w:p></w:body></w:document>"#)
                 .unwrap();
             let tar = if cfg!(windows) { r"C:\Windows\System32\tar.exe" } else { "bsdtar" };
-            assert!(Command::new(tar).args(["-a", "-c", "-f"]).arg(&f).arg("-C").arg(dir.join("src")).arg("word").status().unwrap().success());
+            assert!(Command::new(tar).args(["--format", "zip", "-c", "-f"]).arg(&f).arg("-C").arg(dir.join("src")).arg("word").status().unwrap().success());
         }
         "zip" => {
             let src = dir.join("zsrc");

@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { addView, choice, errorLine, h, head, key, LINUX, name, part, row, secretField, settings, settingsSections, shared, toggle } from './ui.js';
 import { forgetThumbs, pic } from './pics.js';
+import { installWhenIdle } from './update.js';
+import { localDay } from './words.js';
 
 // Settings for optional features. Anything that talks to the internet is off or empty until the
 // user fills it in here.
@@ -26,19 +28,21 @@ function addon(t) {
     return h('div', { class: 'row' }, h('div', { class: 'what' }, label, h('small', {}, hint), h('small', { class: 'code', translate: 'no' }, t.hint)), state(t.installed, t.installed ? 'ready' : 'missing'));
   }
   if (t.installed) return row(label, hint, state(true, 'Installed'));
+  const why = errorLine();
   const btn = key('Download', async () => {
     btn.disabled = true;
     btn.textContent = 'Downloading…';
+    why.say('');
     try {
       await invoke('tools_install', { id: t.id });
       btn.replaceWith(state(true, 'Installed'));
     } catch (e) {
       btn.disabled = false;
       btn.textContent = 'Retry';
-      btn.title = String(e);
+      why.say(e);
     }
   });
-  return row(label, hint, btn);
+  return [row(label, hint, btn), why];
 }
 
 settingsSections.push(async (s) => {
@@ -50,7 +54,7 @@ settingsSections.push(async (s) => {
   return part(
     'Add-ons',
     LINUX ? null : 'Downloaded from their official GitHub releases.',
-    ...tools.map(addon),
+    ...tools.flatMap(addon),
     h('label', { class: 'row' }, h('div', { class: 'what' }, 'YARA rules', h('small', {}, 'Used by YARA scan on programs.')), rules),
     !LINUX && row('Windows Sandbox', sandbox ? 'Available: programs can be opened in a throwaway sandbox.' : 'Not available on this PC (needs Windows Pro or Enterprise with the feature turned on).', state(sandbox, sandbox ? 'ready' : 'off')),
   );
@@ -115,7 +119,7 @@ addView({
     const letters = choice([['keep', 'As they are'], ['lower', 'lower'], ['upper', 'UPPER'], ['title', 'Title'], ['slug', 'web-safe']], o.kase, (v) => ((o.kase = v), paint()), 'Letters');
     const list = h('div', { class: 'names', translate: 'no' });
     const err = errorLine();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const pictures = shared.files.map((p) => pic(p, 96));
     let plan = [];
     const paint = () => {
@@ -179,10 +183,7 @@ settingsSections.push(async () => {
         status.textContent = 'You have the latest version.';
         return;
       }
-      status.textContent = `Installing ${update.version}…`;
-      await update.downloadAndInstall();
-      const { relaunch } = await import('@tauri-apps/plugin-process');
-      await relaunch();
+      await installWhenIdle(update, (text) => (status.textContent = text));
     } catch (e) {
       status.textContent = String(e);
     } finally {

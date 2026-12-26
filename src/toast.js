@@ -1,13 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { startDrag } from '@crabnebula/tauri-plugin-drag';
-import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
 import { fixFor, runFix } from './fixes.js';
 import { t } from './i18n.js';
 import icon from './icon.png';
 import { pic } from './pics.js';
 import { initTheme } from './theme.js';
+import { installWhenIdle } from './update.js';
 import { doneTitle } from './words.js';
 
 initTheme();
@@ -276,8 +276,7 @@ $('install').addEventListener('click', async () => {
   $('install').disabled = $('later').disabled = true;
   $('install').textContent = 'Installing…';
   try {
-    await pending.downloadAndInstall();
-    await relaunch();
+    await installWhenIdle(pending, (text) => ($('updnote').textContent = text));
   } catch (e) {
     $('updnote').textContent = String(e);
     $('install').disabled = $('later').disabled = false;

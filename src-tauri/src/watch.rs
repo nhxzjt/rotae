@@ -4,7 +4,7 @@
 use crate::{engines::Action, settings};
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
 };
@@ -21,6 +21,26 @@ pub fn made(outputs: &[PathBuf]) {
         m.clear();
     }
     m.extend(outputs.iter().cloned());
+}
+
+fn forget_deleted_outputs(dir: &Path, now: &HashSet<PathBuf>) {
+    if let Some(m) = MADE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        m.retain(|p| p.parent() != Some(dir) || now.contains(p) || p.exists());
+    }
+}
+
+#[derive(Default)]
+struct Handled {
+    seen: HashSet<PathBuf>,
+    missing: HashSet<PathBuf>,
+}
+
+impl Handled {
+    fn forget_gone(&mut self, now: &HashSet<PathBuf>) {
+        let missing: HashSet<PathBuf> = self.seen.iter().filter(|p| !now.contains(*p)).cloned().collect();
+        self.seen.retain(|p| !(missing.contains(p) && self.missing.contains(p)));
+        self.missing = missing;
+    }
 }
 
 /// Made by Rotae, or still being written by a job (a slow encode can sit at one size for a while).
@@ -46,7 +66,7 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         // watch → files already there (or handled), and sizes of files still being written.
         // Each watch keeps its own list: two watches on one folder (PDFs here, PNGs there) both fire.
-        let mut known: HashMap<String, HashSet<PathBuf>> = HashMap::new();
+        let mut known: HashMap<String, Handled> = HashMap::new();
         let mut growing: HashMap<(String, PathBuf), u64> = HashMap::new();
         loop {
             std::thread::sleep(Duration::from_secs(2));
@@ -57,13 +77,16 @@ pub fn start(app: AppHandle) {
             for w in &watches {
                 let dir = PathBuf::from(&w.folder);
                 let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-                let now: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
-                let Some(seen) = known.get_mut(&key(w)) else {
+                let Ok(all) = rd.map(|e| e.map(|e| e.path())).collect::<std::io::Result<HashSet<PathBuf>>>() else { continue };
+                forget_deleted_outputs(&dir, &all);
+                let Some(handled) = known.get_mut(&key(w)) else {
                     // first look: what is already there is left alone
-                    known.insert(key(w), now.into_iter().collect());
+                    known.insert(key(w), Handled { seen: all.into_iter().filter(|p| p.is_file()).collect(), missing: HashSet::new() });
                     continue;
                 };
-                for p in now {
+                handled.forget_gone(&all);
+                let seen = &mut handled.seen;
+                for p in all.into_iter().filter(|p| p.is_file()) {
                     if already_handled(seen, &p) || ignorable(&p) {
                         continue;
                     }
@@ -148,7 +171,36 @@ pub async fn folder_exists(path: String) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::{already_handled, forget_deleted_outputs, made, Handled};
     use crate::engines::Action;
+    use std::{collections::HashSet, path::PathBuf};
+
+    #[test]
+    fn a_new_file_under_an_old_name_is_new_once_the_old_one_was_gone_for_two_looks() {
+        let scan = PathBuf::from("scan.pdf");
+        let here = HashSet::from([scan.clone()]);
+        let mut handled = Handled { seen: here.clone(), missing: HashSet::new() };
+        handled.forget_gone(&HashSet::new());
+        assert!(already_handled(&mut handled.seen, &scan), "a program that saves by replacing the file is not a new file");
+        handled.forget_gone(&here);
+        handled.forget_gone(&HashSet::new());
+        assert!(already_handled(&mut handled.seen, &scan));
+        handled.forget_gone(&HashSet::new());
+        assert!(!already_handled(&mut handled.seen, &scan));
+    }
+
+    #[test]
+    fn a_deleted_output_no_longer_hides_a_new_file_of_that_name() {
+        let dir = std::env::temp_dir().join(format!("rotae-test-made-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (kept, deleted) = (dir.join("kept.jpg"), dir.join("deleted.jpg"));
+        std::fs::write(&kept, "x").unwrap();
+        made(&[kept.clone(), deleted.clone()]);
+        forget_deleted_outputs(&dir, &HashSet::new());
+        assert!(already_handled(&mut HashSet::new(), &kept));
+        assert!(!already_handled(&mut HashSet::new(), &deleted));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn only_safe_actions_run_unattended() {

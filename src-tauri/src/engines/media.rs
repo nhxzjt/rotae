@@ -238,6 +238,9 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
         Action::Thumbnail => check_out(&out, "couldn't take a picture from this video")?,
         _ => check_out(&out, "the result came out empty")?,
     }
+    if matches!(action, Action::Compress { .. }) {
+        return super::kept_if_smaller(src, out).map(|out| vec![out]);
+    }
     Ok(vec![out])
 }
 

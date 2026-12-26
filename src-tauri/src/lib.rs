@@ -144,30 +144,55 @@ fn autostart_on_first_run(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 /// Files passed with `--open` (Explorer's right-click entry). Explorer may start one process per
-/// selected file, so paths arriving within a moment are gathered into one hub window.
+/// selected file, so paths arriving close together are one selection: the window opens soon after
+/// the first and takes in what comes after it.
 fn opened_with(app: &tauri::AppHandle, argv: Vec<String>) {
-    static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static SELECTION: Mutex<Selection> = Mutex::new(Selection { paths: Vec::new(), last: None, announced: false });
     let Some(i) = argv.iter().position(|a| a == "--open") else { return };
-    let first = {
-        let mut p = PENDING.lock().unwrap();
-        let first = p.is_empty();
-        p.extend(argv[i + 1..].iter().cloned());
-        first
-    };
-    if first {
-        let app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(350));
-            let paths = std::mem::take(&mut *PENDING.lock().unwrap());
-            let _ = windows::open_hub_now(app, paths, "actions".into(), None);
-        });
+    let Some(wait) = SELECTION.lock().unwrap_or_else(|e| e.into_inner()).add(&argv[i + 1..], std::time::Instant::now()) else { return };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(wait);
+        let paths = SELECTION.lock().unwrap_or_else(|e| e.into_inner()).take_up();
+        let _ = windows::open_hub_now(app, paths, "actions".into(), None);
+    });
+}
+
+struct Selection {
+    paths: Vec<String>,
+    last: Option<std::time::Instant>,
+    announced: bool,
+}
+
+impl Selection {
+    const SAME_SELECTION: std::time::Duration = std::time::Duration::from_millis(1500);
+    const FIRST_LOOK: std::time::Duration = std::time::Duration::from_millis(350);
+    const LATER_LOOK: std::time::Duration = std::time::Duration::from_millis(700);
+
+    fn add(&mut self, paths: &[String], now: std::time::Instant) -> Option<std::time::Duration> {
+        if self.last.is_none_or(|last| now.duration_since(last) > Self::SAME_SELECTION) {
+            self.paths.clear();
+        }
+        self.last = Some(now);
+        let wait = if self.paths.is_empty() { Self::FIRST_LOOK } else { Self::LATER_LOOK };
+        for p in paths {
+            if !self.paths.contains(p) {
+                self.paths.push(p.clone());
+            }
+        }
+        (!std::mem::replace(&mut self.announced, true)).then_some(wait)
+    }
+
+    fn take_up(&mut self) -> Vec<String> {
+        self.announced = false;
+        self.paths.clone()
     }
 }
 
 /// The two jobs the installers ask of the program itself, without a window: `--install-addons` and, on
 /// Windows, `--path add|remove`. Gives the exit code, or nothing when the app should start as usual.
 pub fn setup_command() -> Option<i32> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
     let done = match (args.next()?.as_str(), args.next().as_deref()) {
         ("--install-addons", None) => {
             // a program with windows isn't given the terminal it was started from
@@ -178,6 +203,8 @@ pub fn setup_command() -> Option<i32> {
             }
             engines::addons::install_all()
         }
+        #[cfg(windows)]
+        ("--unpack", None) => engines::unpack::as_asked(),
         #[cfg(windows)]
         ("--path", Some(change @ ("add" | "remove"))) => path::set(change == "add").is_ok(),
         _ => return None,
@@ -214,6 +241,7 @@ pub fn run() {
             settings::get_autostart,
             settings::set_autostart,
             jobs::run_action,
+            jobs::jobs_left,
             jobs::reveal,
             jobs::get_history,
             jobs::clear_history,
@@ -321,4 +349,25 @@ pub fn run() {
                 naming::discard_running();
             }
         });
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::Selection;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn files_that_come_late_join_the_selection_and_the_next_selection_starts_empty() {
+        let mut s = Selection { paths: vec![], last: None, announced: false };
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let one = |n: &str| vec![n.to_string()];
+        assert!(s.add(&one("a"), at(0)).is_some());
+        assert!(s.add(&one("b"), at(100)).is_none(), "one window for both");
+        assert_eq!(s.take_up(), ["a", "b"]);
+        assert!(s.add(&one("c"), at(900)).is_some(), "a late one is shown too");
+        assert_eq!(s.take_up(), ["a", "b", "c"]);
+        assert!(s.add(&one("d"), at(9000)).is_some());
+        assert_eq!(s.take_up(), ["d"]);
+    }
 }

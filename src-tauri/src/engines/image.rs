@@ -326,7 +326,7 @@ fn compress(src: &Path, level: Level) -> Result<PathBuf> {
     };
     let out = out_path(src, Some("Compressed"), out_fmt);
     fs::write(&out, bytes)?;
-    Ok(out)
+    super::kept_if_smaller(src, out)
 }
 
 /// Removes EXIF/XMP/comments. JPEG and PNG are cleaned without re-encoding when possible.

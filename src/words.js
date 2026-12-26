@@ -25,3 +25,8 @@ export function ago(at) {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return new Date(at * 1000).toLocaleString();
 }
+
+export function localDay(now = new Date()) {
+  const two = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}

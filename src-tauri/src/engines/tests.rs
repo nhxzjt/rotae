@@ -13,8 +13,10 @@ fn sample_program() -> PathBuf {
 
 /// Zips a folder's `word` subfolder into a .docx with bsdtar (System32 on Windows, libarchive-tools on Linux).
 fn zip_docx(docx: &Path, src: &Path) -> bool {
-    let tar = if cfg!(windows) { r"C:\Windows\System32\tar.exe" } else { "bsdtar" };
-    Command::new(tar).args(["-a", "-c", "-f"]).arg(docx).arg("-C").arg(src).arg("word").status().unwrap().success()
+    #[cfg(windows)]
+    return super::pack::zip(&[src.join("word")], docx, &|_| {}).is_ok();
+    #[cfg(not(windows))]
+    Command::new("bsdtar").args(["-a", "-c", "-f"]).arg(docx).arg("-C").arg(src).arg("word").status().unwrap().success()
 }
 
 /// Text to PDF needs a Chromium-based browser; Linux machines without one skip that step.
@@ -28,7 +30,7 @@ fn pdf_printer() -> bool {
 }
 
 fn workdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join("rotae-tests").join(name);
+    let d = std::env::temp_dir().join("rotae-tests").join(format!("Hồ sơ đẹp – 株 {name}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     tools::set_bin_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("resources").join("bin"));
@@ -76,6 +78,26 @@ fn images() {
     // AVIF input goes through the ffmpeg fallback decoder
     check(&[d.join("Photo.avif")], conv("png"));
     check(&[png, d.join("Photo.jpg")], Action::Merge);
+}
+
+#[test]
+fn a_compressed_copy_is_smaller_or_there_is_none() {
+    let d = workdir("no gain");
+    let (jpg, mp3, text) = (d.join("small.jpg"), d.join("small.mp3"), d.join("a.txt"));
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=1200x800", "-frames:v", "1", "-q:v", "31", jpg.to_str().unwrap()]);
+    ffmpeg(&["-f", "lavfi", "-i", "sine=f=330:duration=3", "-c:a", "libmp3lame", "-b:a", "48k", mp3.to_str().unwrap()]);
+    std::fs::write(&text, "x").unwrap();
+    for f in [&jpg, &mp3] {
+        let low = Action::Compress { level: Level::Low };
+        let e = run(std::slice::from_ref(f), &low, &|_| {}).unwrap_err().to_string();
+        assert!(e.contains("already as small as it gets"), "{e}");
+        let alone = Action::Chain { steps: vec![low.clone()] };
+        assert!(run(std::slice::from_ref(f), &alone, &|_| {}).is_err());
+        let zipped = check(std::slice::from_ref(f), Action::Chain { steps: vec![low, Action::Zip] });
+        assert_eq!(zipped[0].extension().unwrap(), "zip");
+        std::fs::remove_file(&zipped[0]).unwrap();
+    }
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing is left behind");
 }
 
 #[test]
@@ -131,7 +153,9 @@ fn media() {
     for to in ["mov", "webm", "mkv", "gif", "avi"] {
         check(&v, conv(to));
     }
-    check(&v, Action::Compress { level: Level::High });
+    let heavy = d.join("Heavy.mp4");
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=2", "-c:v", "libx264", "-crf", "2", "-pix_fmt", "yuv420p", heavy.to_str().unwrap()]);
+    check(&[heavy], Action::Compress { level: Level::High });
     check(&v, Action::Resize { value: 240 });
     check(&v, Action::ExtractAudio { to: "mp3".into() });
     check(&v, Action::Mute);
@@ -148,7 +172,8 @@ fn media() {
     for to in ["m4a", "wav", "flac", "ogg", "opus"] {
         check(&a, conv(to));
     }
-    check(&a, Action::Compress { level: Level::Low });
+    let wav = check(&a, conv("wav"));
+    check(&wav, Action::Compress { level: Level::Low });
     check(&a, Action::Trim { start: 1.0, end: 2.0 });
     check(&a, Action::StripMetadata);
     check(&[mp3.clone(), mp3], Action::Merge);
@@ -653,6 +678,61 @@ fn encrypt_names_and_dash_names_zip() {
     std::fs::write(&dash, "x").unwrap();
     let z = check(&[dash], Action::Zip);
     assert_eq!(z[0].file_name().unwrap(), "-dash.zip");
+}
+
+#[test]
+fn a_folder_with_names_in_any_script_comes_back_whole_from_a_zip() {
+    let d = workdir("zip names");
+    let inside = d.join("Ảnh cưới – 결혼").join("Tháng Chạp");
+    std::fs::create_dir_all(inside.join("trống")).unwrap();
+    let files = [(inside.join("Báo cáo – 株式会社.txt"), "xin chào".repeat(500)), (inside.join("đã nén.jpg"), "không nén lại".into()), (inside.join("rỗng.txt"), String::new())];
+    for (path, text) in &files {
+        std::fs::write(path, text).unwrap();
+    }
+    let made = check(&[d.join("Ảnh cưới – 결혼")], Action::Zip);
+    assert_eq!(made[0].file_name().unwrap(), "Ảnh cưới – 결혼.zip");
+    let back = check(&made, Action::Extract)[0].join("Ảnh cưới – 결혼").join("Tháng Chạp");
+    for (path, text) in &files {
+        let copy = back.join(path.file_name().unwrap());
+        assert_eq!(&std::fs::read_to_string(&copy).unwrap(), text, "{copy:?}");
+        let age = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap().elapsed().unwrap().as_secs();
+        assert!(age(&copy) < 3600, "the time of the file came back wrong: {} s old", age(&copy));
+    }
+    assert!(back.join("trống").is_dir());
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "a measurement: ROTAE_ZIP_FOLDER names the folder"]
+fn the_time_a_zip_takes() {
+    let folder = PathBuf::from(std::env::var_os("ROTAE_ZIP_FOLDER").unwrap());
+    let d = workdir("zip time");
+    for round in 0..2 {
+        let (ours, theirs) = (d.join(format!("ours{round}.zip")), d.join(format!("theirs{round}.zip")));
+        let t = std::time::Instant::now();
+        super::pack::zip(std::slice::from_ref(&folder), &ours, &|_| {}).unwrap();
+        let took = t.elapsed();
+        let t = std::time::Instant::now();
+        let mut tar = Command::new(r"C:\Windows\System32\tar.exe");
+        assert!(tar.args(["-a", "-c", "-f", "theirs.zip", "-C"]).arg(folder.parent().unwrap()).arg(folder.file_name().unwrap()).current_dir(&d).status().unwrap().success());
+        let before = t.elapsed();
+        std::fs::rename(d.join("theirs.zip"), &theirs).unwrap();
+        println!("round {round}: Rotae {took:.2?} {} bytes, tar.exe {before:.2?} {} bytes", ours.metadata().unwrap().len(), theirs.metadata().unwrap().len());
+    }
+}
+
+#[test]
+fn an_archive_never_writes_outside_its_folder() {
+    let d = workdir("zip escape");
+    let evil = d.join("evil.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&evil).unwrap());
+    for name in ["ok.txt", "../out-of-it.txt"] {
+        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, b"x").unwrap();
+    }
+    w.finish().unwrap();
+    assert!(run(&[evil], &Action::Extract, &|_| {}).is_err());
+    assert!(!d.join("out-of-it.txt").exists() && !d.join("evil").exists());
 }
 
 #[test]
