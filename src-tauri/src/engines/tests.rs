@@ -16,7 +16,7 @@ fn zip_docx(docx: &Path, src: &Path) -> bool {
     #[cfg(windows)]
     return super::pack::zip(&[src.join("word")], docx, &|_| {}).is_ok();
     #[cfg(not(windows))]
-    Command::new("bsdtar").args(["-a", "-c", "-f"]).arg(docx).arg("-C").arg(src).arg("word").status().unwrap().success()
+    Command::new("bsdtar").args(["--format", "zip", "-c", "-f"]).arg(docx).arg("-C").arg(src).arg("word").status().unwrap().success()
 }
 
 /// Text to PDF needs a Chromium-based browser; Linux machines without one skip that step.
@@ -714,7 +714,14 @@ fn the_time_a_zip_takes() {
         let took = t.elapsed();
         let t = std::time::Instant::now();
         let mut tar = Command::new(r"C:\Windows\System32\tar.exe");
-        assert!(tar.args(["-a", "-c", "-f", "theirs.zip", "-C"]).arg(folder.parent().unwrap()).arg(folder.file_name().unwrap()).current_dir(&d).status().unwrap().success());
+        assert!(tar
+            .args(["--format", "zip", "-c", "-f", "theirs.zip", "-C"])
+            .arg(folder.parent().unwrap())
+            .arg(folder.file_name().unwrap())
+            .current_dir(&d)
+            .status()
+            .unwrap()
+            .success());
         let before = t.elapsed();
         std::fs::rename(d.join("theirs.zip"), &theirs).unwrap();
         println!("round {round}: Rotae {took:.2?} {} bytes, tar.exe {before:.2?} {} bytes", ours.metadata().unwrap().len(), theirs.metadata().unwrap().len());
