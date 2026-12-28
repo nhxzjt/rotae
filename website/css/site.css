@@ -52,6 +52,8 @@ nav :is(a, button):hover { text-decoration: underline; }
 .deep .hello, .deep header { color: #fff; }
 .hello { position: absolute; z-index: 2; left: var(--edge); top: clamp(86px, 12svh, 150px); max-width: min(46vw, 900px); }
 .hello > p { max-width: 27em; margin-top: 24px; font-weight: 550; }
+.hello > .by { margin-top: 20px; max-width: none; font-size: clamp(20px, 1.8vw, 32px); line-height: 1.2; letter-spacing: -.02em; }
+.by a { font-weight: 700; text-decoration-thickness: 2px; }
 .hello .get { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
 .hello .share { display: none; }
 .hello .command { width: fit-content; max-width: 100%; margin-top: 26px; min-height: 68px; padding: 8px 8px 8px 22px; gap: 10px; }
