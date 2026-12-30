@@ -35,7 +35,7 @@ jobs:
       - name: Download the release files and check them against their published SHA-256
         run: |
           tries=0
-          until gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx 'Rotae-mac-arm64.dmg.sha256'; do
+          until [ "$(gh release view "$TAG" --json assets -q '.assets[].name' | grep -cE '^Rotae-mac-arm64\.(dmg|zip)(\.sha256)?$')" = 4 ]; do
             tries=$((tries + 1))
             [ "$tries" -lt 60 ] || { echo "the Mac files are not on the release"; exit 1; }
             sleep 30
