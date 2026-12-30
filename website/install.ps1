@@ -49,7 +49,8 @@
     $app = Join-Path ([string]$where).Trim('"') 'Rotae.exe'
     if (-not (Test-Path $app)) { throw "The installer finished but $app isn't there." }
     # new terminals know the command already; tell this one too
-    $folder = Split-Path $app
+    $folder = Join-Path (Split-Path $app) 'bin'
+    if (-not (Test-Path $folder)) { $folder = Split-Path $app }
     if (($env:PATH -split ';') -notcontains $folder) { $env:PATH += ";$folder" }
 
     Write-Host 'Rotae: getting everything its actions use (about 710 MB the first time)...'
