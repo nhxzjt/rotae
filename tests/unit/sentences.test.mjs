@@ -124,3 +124,8 @@ test('every step and every question about the typed words has a Vietnamese form'
   setLanguage('en');
   assert.deepEqual(missing, []);
 });
+
+test('the page of the site shows the steps with the same words as the app', () => {
+  const words = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(words('website/js/i18n-say.js'), words('src/i18n-say.js'));
+});

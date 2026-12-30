@@ -114,6 +114,18 @@ figcaption { font-size: var(--small); margin-top: 8px; }
 .flat .dial, .flat .which, .flat .more { display: none; }
 .flat .static { display: grid; gap: 10px; }
 
+.spoken { display: grid; grid-template-columns: 5fr 7fr; gap: 40px; align-items: start; padding: 0 var(--edge) var(--gap); }
+.spoken .fine { font-size: var(--small); }
+.spoken .which { margin: 0 0 18px; max-width: none; }
+#sentence { display: block; width: 100%; min-height: 84px; padding: 20px 32px; resize: none; field-sizing: content; border: 3px solid var(--ink); border-radius: 42px; background: #fff; font-size: clamp(20px, 2vw, 32px); font-weight: 500; letter-spacing: -.02em; line-height: 1.25; }
+#steps { list-style: none; margin: 34px 0 0; padding: 0; min-height: 3.6em; font-size: clamp(26px, 3.1vw, 56px); font-weight: 550; letter-spacing: -.035em; line-height: 1.2; counter-reset: step; }
+#steps li { counter-increment: step; display: grid; grid-template-columns: 1.1em 1fr; }
+#steps li::before { content: counter(step); color: rgb(39 37 36 / .68); }
+.doubt { font-weight: 600; min-height: 1.5em; margin-top: 12px; }
+.tries { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 10px; }
+.tries button { text-decoration: underline; text-underline-offset: .2em; font-size: var(--small); font-weight: 600; padding: 8px 0; text-align: left; }
+.spoken h3 { margin-top: 48px; }
+
 /* The film */
 .film { background: var(--ink); color: #fff; padding: var(--gap) 0 0; }
 .film .say { display: grid; grid-template-columns: 7fr 5fr; gap: 24px 40px; align-items: end; padding: 0 var(--edge) clamp(40px, 5vw, 80px); }
@@ -201,7 +213,7 @@ footer .credits { display: grid; grid-template-columns: 4fr 4fr 4fr; gap: 24px c
   .live .file { inset: 0 var(--edge); padding-top: 22px; align-content: start; }
 }
 @media (max-width: 900px) {
-  .kinds, .week, .private, .feedback, .way { grid-template-columns: 1fr; }
+  .kinds, .spoken, .week, .private, .feedback, .way { grid-template-columns: 1fr; }
   .kinds { min-height: 0; padding-bottom: 60px; gap: 0; }
   .kinds .say { display: contents; }
   .dial { height: 100vw; min-height: 0; margin: 8px calc(var(--edge) * -1) 0; }

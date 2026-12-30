@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
+tools/say-on-the-page/target/
 src-tauri/gen/
 src-tauri/resources/bin/*
 !src-tauri/resources/bin/.gitkeep

@@ -1,6 +1,7 @@
 // Everything that is not the wheel: install, the film, the form.
 import { lang, say, onLang } from "./lang.js";
 import "./stage.js";
+import "./spoken.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (id) => document.getElementById(id);
@@ -95,5 +96,5 @@ if (!still) {
     let i = 0;
     for (const { isIntersecting, target } of entries) if (isIntersecting) { target.style.transitionDelay = `${Math.min(i++, 5) * 70}ms`; target.classList.add("in"); rise.unobserve(target); }
   }, { rootMargin: "0px 0px -7% 0px" });
-  document.querySelectorAll("main > section:not(.stage) :is(h2, .say > p, .which, video, figure, dl > div, details, .pick, .one, .way > div), form > *, .credits p").forEach((el) => { el.classList.add("rise"); rise.observe(el); });
+  document.querySelectorAll("main > section:not(.stage) :is(h2, .say > p, .which, #sentence, video, figure, dl > div, details, .pick, .one, .way > div), form > *, .credits p").forEach((el) => { el.classList.add("rise"); rise.observe(el); });
 }

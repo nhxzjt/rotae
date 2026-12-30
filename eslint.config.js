@@ -10,7 +10,7 @@ export default [
     languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { ...globals.browser } },
   },
   {
-    files: ['tests/**/*.{js,mjs}', 'scripts/**/*.mjs', 'eslint.config.js', 'vite.config.js'],
+    files: ['tests/**/*.{js,mjs}', 'tools/**/*.mjs', 'scripts/**/*.mjs', 'eslint.config.js', 'vite.config.js'],
     languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.node, ...globals.browser } },
   },
 ];
