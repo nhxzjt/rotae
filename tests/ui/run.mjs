@@ -77,7 +77,8 @@ const cdp = (method, params = {}, sessionId) => new Promise((r, j) => {
 
 /** One page: open a window of the app with a scenario, then drive it. */
 async function openPage(path, scn = {}, size = [960, 680]) {
-  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
+  const { browserContextId } = await cdp('Target.createBrowserContext');
+  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true });
   const s = (m, p) => cdp(m, p, sessionId);
   const errors = [];
@@ -88,6 +89,7 @@ async function openPage(path, scn = {}, size = [960, 680]) {
   subs.add(onEvent);
   await s('Runtime.enable');
   await s('Page.enable');
+  await s('Emulation.setFocusEmulationEnabled', { enabled: true });
   await s('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false });
   await s('Page.addScriptToEvaluateOnNewDocument', { source: `window.__SCN = ${JSON.stringify(scn)};` });
   await s('Page.navigate', { url: base + path });
@@ -118,7 +120,7 @@ async function openPage(path, scn = {}, size = [960, 680]) {
     key: (key, opts = {}) => evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, ...${JSON.stringify(opts)} }))`),
     text: (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`),
     errors,
-    close: async () => { subs.delete(onEvent); await cdp('Target.closeTarget', { targetId }); },
+    close: async () => { subs.delete(onEvent); await cdp('Target.disposeBrowserContext', { browserContextId }); },
   };
   return page;
 }
@@ -126,8 +128,9 @@ async function openPage(path, scn = {}, size = [960, 680]) {
 let failed = 0;
 let passed = 0;
 const started = Date.now();
-try {
-  for (const f of flows.filter((x) => x.name.includes(ONLY))) {
+const waiting = flows.filter((x) => x.name.includes(ONLY));
+async function runNext() {
+  for (let f = waiting.shift(); f; f = waiting.shift()) {
     let page;
     try {
       page = await openPage(f.path, f.scn, f.size);
@@ -147,6 +150,9 @@ try {
       await page?.close().catch(() => {});
     }
   }
+}
+try {
+  await Promise.all([1, 2, 3, 4].map(runNext));
 } finally {
   console.log(`\n${passed} passed, ${failed} failed (${((Date.now() - started) / 1000).toFixed(1)} s)`);
   ws.close();

@@ -10,6 +10,10 @@ check(json.contains("\"value\":50") && !json.contains("50.0"), "whole numbers st
 check(EngineEvent.parse(Data(#"{"event":"done","outputs":["/a b.png"],"notes":[]}"#.utf8))?.outputs == ["/a b.png"], "decode done")
 check(EngineEvent.parse(Data("not json".utf8)) == nil, "garbage is ignored")
 
+let heard = EngineEvent.parse(Data(#"{"event":"done","outputs":[],"plan":{"steps":[{"label":"Keep pages 1-3","action":{"op":"pick_pages","list":"1-3","drop":false},"ask":null},{"label":"Set a password","action":{"op":"protect","password":""},"ask":"password"}],"unknown":[],"problems":[]}}"#.utf8))?.plan
+check(heard?.isSure == true && heard?.item(for: "x", translated: { $0 }).ask.map(\.key) == ["1.password"], "a sentence becomes steps, and the password belongs to its own step")
+if case .a(let filled)? = heard?.action(password: "made up")["steps"], case .o(let last) = filled[1] { check(last["password"]?.string == "made up", "the password is filled in") } else { check(false, "the steps make a chain") }
+
 typealias G = WheelGeometry
 check(G.hit(dx: 0, dy: 0, count: 8, open: nil, subCount: 0) == .center, "centre")
 check(G.hit(dx: 0, dy: 100, count: 8, open: nil, subCount: 0) == .wedge(0), "top")

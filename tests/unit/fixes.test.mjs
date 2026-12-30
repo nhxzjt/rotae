@@ -23,6 +23,12 @@ const ERRORS = [
   "couldn't protect the key",
   'none of these could be uploaded',
   'something nobody has seen before',
+  'this picture is already small enough (18 KB)',
+  'this needs one video and one subtitle file (.srt, .vtt or .ass)',
+  "this subtitle file isn't saved as UTF-8 text; save it as UTF-8 and try again",
+  'write pages like 1-3, 5',
+  'take the password off this PDF first',
+  'the end must be after the start',
   '',
   'first line\nsecond line',
 ];

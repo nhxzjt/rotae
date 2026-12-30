@@ -98,6 +98,10 @@
  },
  {
   "op": "convert",
+  "to": "mp4"
+ },
+ {
+  "op": "convert",
   "to": "ogg"
  },
  {
@@ -371,11 +375,31 @@
  },
  {
   "op": "target_size",
+  "mb": 0.2
+ },
+ {
+  "op": "target_size",
+  "mb": 0.5
+ },
+ {
+  "op": "target_size",
+  "mb": 1
+ },
+ {
+  "op": "target_size",
   "mb": 10
  },
  {
   "op": "target_size",
+  "mb": 2
+ },
+ {
+  "op": "target_size",
   "mb": 25
+ },
+ {
+  "op": "target_size",
+  "mb": 5
  },
  {
   "op": "target_size",

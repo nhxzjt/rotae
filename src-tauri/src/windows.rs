@@ -43,6 +43,53 @@ fn floating(app: &AppHandle, label: &str, page: &str, size: (f64, f64)) -> tauri
     b.build()
 }
 
+#[cfg(windows)]
+mod memory {
+    use super::*;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+
+    const QUIET_FOR: std::time::Duration = std::time::Duration::from_secs(20);
+    static USES: AtomicU32 = AtomicU32::new(0);
+    static RESTING: AtomicBool = AtomicBool::new(false);
+
+    fn target(app: &AppHandle, level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL) {
+        for w in ["overlay", "toast"].iter().filter_map(|label| app.get_webview_window(label)) {
+            let _ = w.with_webview(move |v| unsafe {
+                let _ = v.controller().CoreWebView2().and_then(|page| page.cast::<ICoreWebView2_19>()).and_then(|page| page.SetMemoryUsageTargetLevel(level));
+            });
+        }
+    }
+
+    pub fn wake(app: &AppHandle) {
+        USES.fetch_add(1, Ordering::SeqCst);
+        if RESTING.swap(false, Ordering::SeqCst) {
+            target(app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+        }
+    }
+
+    pub fn rest_soon(app: &AppHandle) {
+        let (app, seen) = (app.clone(), USES.fetch_add(1, Ordering::SeqCst) + 1);
+        std::thread::spawn(move || {
+            std::thread::sleep(QUIET_FOR);
+            let in_use = || USES.load(Ordering::SeqCst) != seen || app.webview_windows().values().any(|w| w.is_visible().unwrap_or(true));
+            if !in_use() && !RESTING.swap(true, Ordering::SeqCst) {
+                target(&app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            }
+        });
+    }
+}
+
+#[cfg(not(windows))]
+mod memory {
+    pub fn wake(_: &super::AppHandle) {}
+    pub fn rest_soon(_: &super::AppHandle) {}
+}
+
+pub use memory::rest_soon;
+
 /// The overlay and the toast are created once, hidden, so they appear instantly.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let overlay = floating(app, "overlay", "overlay.html", (OVERLAY, OVERLAY))?;
@@ -51,6 +98,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     zone::start(app, &overlay);
     #[cfg(windows)]
     let _ = overlay;
+    rest_soon(app);
     Ok(())
 }
 
@@ -235,6 +283,7 @@ fn geometry(w: &WebviewWindow, x: i32, y: i32) -> (i32, i32, i32) {
 /// Shows the radial menu for `paths` centred on (x, y) (physical screen coordinates), kept on screen.
 pub fn show_overlay(app: &AppHandle, x: i32, y: i32, paths: &[PathBuf]) {
     let Some(w) = app.get_webview_window("overlay") else { return };
+    memory::wake(app);
     let (left, top, s) = geometry(&w, x, y);
     *ORIGIN.lock().unwrap_or_else(|e| e.into_inner()) = (left, top);
     let sid = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -252,6 +301,7 @@ pub fn show_overlay(app: &AppHandle, x: i32, y: i32, paths: &[PathBuf]) {
 #[cfg(windows)]
 pub fn open_quiet(app: &AppHandle, x: i32, y: i32) -> Option<(u32, std::time::Duration)> {
     let w = app.get_webview_window("overlay")?;
+    memory::wake(app);
     let (left, top, s) = geometry(&w, x, y);
     *ORIGIN.lock().unwrap_or_else(|e| e.into_inner()) = (left, top);
     let sid = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -358,6 +408,7 @@ pub fn hide_overlay(app: &AppHandle) {
         #[cfg(not(windows))]
         zone::park(app);
     }
+    rest_soon(app);
 }
 
 #[tauri::command]
@@ -371,6 +422,7 @@ static TOAST_H: AtomicU32 = AtomicU32::new(TOAST.1 as u32);
 /// Bottom-right corner of the monitor where the wheel was last opened (primary as fallback).
 pub fn show_toast(app: &AppHandle) {
     let Some(w) = app.get_webview_window("toast") else { return };
+    memory::wake(app);
     let (ox, oy) = *ORIGIN.lock().unwrap_or_else(|e| e.into_inner());
     let at = w.available_monitors().ok().and_then(|ms| {
         ms.into_iter().find(|m| {
@@ -407,6 +459,7 @@ pub async fn toast_hide(app: AppHandle) {
     if let Some(w) = app.get_webview_window("toast") {
         let _ = w.hide();
     }
+    rest_soon(&app);
 }
 
 /// Opens an editor (crop, add-bg, redact, trim) for one file.

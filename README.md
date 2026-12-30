@@ -32,6 +32,34 @@ kind of file: convert, compress, crop, sign, transcribe, check, share. Everythin
 Prefer the keyboard? While the wheel is open, press **1–8** to pick a wedge, **Esc** to cancel.
 Everything else is one search away under **More**.
 
+## Say it in your own words
+
+Type what you want under **More**, in English or Vietnamese. Rotae turns the sentence into steps, shows
+them, and runs them when you press Enter:
+
+| You type | Rotae does |
+|---|---|
+| `1600 wide, jpg, under 300 KB` | 1600 pixels wide, Convert to JPG, Under 300 KB |
+| `keep pages 1-3, then set a password` | Keep pages 1-3, Set a password |
+| `bỏ 10 giây đầu, 720p, dưới 10 MB` | Keep from 0:10 to the end, Resize to 720p, Under 10 MB |
+
+- **Nothing guesses.** A word it does not understand is named, and Enter waits for you. On 200 sentences
+  written by someone who had not seen the word list, it got 153 right, asked about 45 and got 2 wrong.
+- **No AI model, no network.** The words are read by a list inside the program, in a few milliseconds.
+- **Speak instead.** <kbd>Win</kbd>+<kbd>H</kbd> types what you say into the box.
+- **Keep it.** *Save as recipe* puts the steps on the wheel.
+
+The same works in a terminal, also in scripts:
+
+```sh
+rotae do "under 10 MB, 720p" talk.mp4
+rotae do "remove the location, zip" *.jpg
+rotae plan "keep pages 1-3, set a password" deed.pdf    # only says what it would do
+```
+
+It prints the paths of the new files and leaves with 0 when all went well, 1 when a file failed and 2 when
+the words were not understood.
+
 ## Black bars that hold
 
 A black bar drawn over a PDF usually leaves the words underneath in the file. Drop the PDF on
@@ -63,10 +91,10 @@ result, is in the [change log](CHANGELOG.md).
 
 | Files | Actions |
 |---|---|
-| **Images** (PNG, JPG, WebP, AVIF, HEIC, RAW…) | Convert, compress, resize, rotate, crop, add a background, redact, remove metadata, copy text (OCR), read QR codes, app icons and favicons, colour palette, watermark, trace to SVG, contact sheet, slideshow video, remove background*, blur faces*, upscale 2×/4×* |
-| **Video** | Convert (MP4, MOV, WebM, MKV, GIF…), compress, **fit to a size limit** (8/10/25/50 MB), resize, trim, merge, extract audio, mute, speed, flip, rotate, frames, thumbnail, fix sound, subtitles from speech* |
+| **Images** (PNG, JPG, WebP, AVIF, HEIC, RAW…) | Convert, compress, **fit to a size limit** (200 KB to 2 MB, or your own), resize, rotate, crop, add a background, redact, remove metadata, copy text (OCR), read QR codes, app icons and favicons, colour palette, watermark, trace to SVG, contact sheet, slideshow video, remove background*, blur faces*, upscale 2×/4×* |
+| **Video** | Convert (MP4, MOV, WebM, MKV, GIF…), compress, **fit to a size limit** (8/10/25/50 MB, or your own), resize, trim, merge, extract audio, mute, speed, flip, rotate, frames, thumbnail, fix sound, subtitles from speech*, put a subtitle file into the picture. Moving GIFs stay moving when they are resized, compressed or turned into a video |
 | **Audio** | Convert, compress, fit to size, trim, merge, speed, denoise, normalise loudness, transcribe* |
-| **PDF** | To images, compress* (repacks; text stays text), split, merge, rearrange/rotate/delete pages, sign, page numbers, watermark, text (with OCR for scans), extract images, cover parts of a page (a page with a box becomes a picture with the black boxes burnt in, and so does a page that shares something under a box with it, such as the same scan or a smaller copy of it; a copy that is turned, cropped or changed may be missed, so look at the other pages; every other page stays text and keeps its links; "turn every page into a picture" leaves nothing of the old file but what can be seen; the words on a page that is a picture cannot be searched any more; a black bar is as wide as what it covers, "cover whole lines" hides that too; the copy has no form fields, comments, bookmarks, tags, attachments, scripts or signatures; a PDF that needs a password to open is refused, and so is one that is too large, takes too long or cannot be read surely), password protect/unlock* |
+| **PDF** | To images, compress* (repacks; text stays text), **fit to a size limit*** (the pictures inside get lighter, text stays text), keep or remove pages, split, merge, rearrange/rotate/delete pages, sign, page numbers, watermark, text (with OCR for scans), extract images, cover parts of a page (a page with a box becomes a picture with the black boxes burnt in, and so does a page that shares something under a box with it, such as the same scan or a smaller copy of it; a copy that is turned, cropped or changed may be missed, so look at the other pages; every other page stays text and keeps its links; "turn every page into a picture" leaves nothing of the old file but what can be seen; the words on a page that is a picture cannot be searched any more; a black bar is as wide as what it covers, "cover whole lines" hides that too; the copy has no form fields, comments, bookmarks, tags, attachments, scripts or signatures; a PDF that needs a password to open is refused, and so is one that is too large, takes too long or cannot be read surely), password protect/unlock* |
 | **Documents** | Word/Excel/PowerPoint to PDF, Markdown to Word (uses Microsoft Office or LibreOffice if installed) |
 | **Text & data** | To PDF/HTML, JSON ⇄ YAML ⇄ TOML, XML → JSON, CSV ⇄ JSON, pretty/minify, compare two files, QR code, Base64 |
 | **Programs** (.exe, .dll) | Open in x64dbg/IDA/Ghidra/Binary Ninja/DIE…, PE report with imphash and section entropy, signature check, strings, capa*, FLOSS*, UPX unpack*, Windows Sandbox |

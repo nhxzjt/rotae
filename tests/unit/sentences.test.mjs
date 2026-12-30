@@ -101,3 +101,26 @@ test('page numbers are written short', () => {
   assert.equal(pageList([4, 1, 2, 3, 9, 10, 3]), '1–4, 9, 10');
   assert.equal(pageList([]), '');
 });
+
+test('every step and every question about the typed words has a Vietnamese form', () => {
+  const engines = new URL('../../src-tauri/src/engines/', import.meta.url);
+  const source = (f) => readFileSync(new URL(f, engines), 'utf8').replaceAll('\r\n', '\n');
+  const plan = source('say/mod.rs');
+  const labels = plan.slice(plan.indexOf('pub fn label('));
+  const found = (text, re) => [...text.matchAll(new RegExp(re, 'g'))].map((m) => m[1]);
+  const spoken = [
+    ...found(labels, TEXT).filter((s) => /^[A-Z{]/.test(s) && !/^\{:/.test(s)),
+    ...found(plan, String.raw`(?:Err|push)\((?:format!\()?${TEXT}`),
+    ...found(source('say/want.rs'), String.raw`(?:problem|push)\(${TEXT}`),
+    ...found(source('say/want.rs'), String.raw`const [A-Z_]+: &str = ${TEXT}`),
+    ...found(source('pdfsmall.rs'), String.raw`bail!\(${TEXT}`),
+  ];
+  const example = (s) => s.replaceAll('\\"', '"').replace(/\{(\w*)[^}]*\}/g, (_, n) => ({ what: 'Remove noise', label: '2 MB', text: 'Draft', to: 'JPG', from: 'PNG' })[n] || '7');
+  const same = new Set(['Zip', 'Run', 'Watermark', '7 7', 'Keep pages', 'Remove pages']);
+  const shown = [...new Set(spoken.map(example))].filter((s) => / |^[A-Z][a-z]+$/.test(s) && !same.has(s) && !s.startsWith("couldn't compress this PDF"));
+  assert.ok(shown.length > 90, `only ${shown.length}`);
+  setLanguage('vi');
+  const missing = shown.filter((s) => t(s) === s);
+  setLanguage('en');
+  assert.deepEqual(missing, []);
+});

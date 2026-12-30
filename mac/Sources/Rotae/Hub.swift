@@ -86,6 +86,11 @@ struct ActionsView: View {
     @State var paths: [String]
     @State var q = ""
     @State var targeted = false
+    @State var said: SaidPlan?
+    @State var saidWords = ""
+    @State var asking: EngineQuestion?
+    @State var enter = ""
+    var words: String { q.trimmingCharacters(in: .whitespaces) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             title("Actions")
@@ -98,13 +103,16 @@ struct ActionsView: View {
                  .background(RoundedRectangle(cornerRadius: 14).strokeBorder(targeted ? Store.shared.accent : .secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6])))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(paths.prefix(12), id: \.self) { p in HStack(spacing: 4) { ThumbView(path: p, size: 20); Text((p as NSString).lastPathComponent).lineLimit(1).font(.caption) }.padding(4).background(.quaternary, in: Capsule()) }; if paths.count > 12 { Text("+\(paths.count - 12)") } } }
-                TextField(T("Search actions"), text: $q).textFieldStyle(.roundedBorder)
                 let s = Store.shared.state
                 let m = menuFor(paths, prefs: s.prefs, recipes: s.recipes, commands: s.commands, apps: Tools.apps, tools: Tools.installedIDs, now: Date().timeIntervalSince1970, offline: s.offline)
                 let hit: (MenuItem) -> Bool = { q.isEmpty || matches($0, q) || TL($0.label).lowercased().contains(q.lowercased()) }
                 let secs = sections(m).map { ($0.0, $0.1.filter(hit)) }.filter { !$0.1.isEmpty }
+                TextField(TC("Say what you want, or search actions"), text: $q).textFieldStyle(.roundedBorder)
+                    .task(id: q) { await listen(m.kind, found: secs.first?.1.first) }
+                    .onSubmit { submit(secs.first?.1.first, m.kind) }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
+                        if let p = said, saidWords == words, worthShowing(p, secs.isEmpty) { inYourWords(p, m.kind) }
                         ForEach(secs, id: \.0.id) { g, list in
                             VStack(alignment: .leading, spacing: 8) {
                                 Label(T(g.label), systemImage: g.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -113,11 +121,46 @@ struct ActionsView: View {
                                 }
                             }
                         }
-                        if secs.isEmpty { Text(T("Nothing matches")).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40) }
+                        if secs.isEmpty && !(saidWords == words && said.map { worthShowing($0, true) } == true) { Text(T("Nothing matches")).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40) }
                     }.padding(.bottom, 8)
-                }.onSubmit(of: .text) { if let it = secs.first?.1.first { pick(it, m.kind) } }
+                }
             }
         }.padding(20).onDrop(of: [.fileURL], isTargeted: $targeted) { loadDropped($0) { paths = $0 }; return true }
+    }
+    func worthShowing(_ p: SaidPlan, _ nothingElse: Bool) -> Bool {
+        p.steps.count > 1 || (nothingElse && !(p.steps.isEmpty && p.problems.isEmpty))
+    }
+    func inYourWords(_ p: SaidPlan, _ k: FileKind) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(TC("In your words"), systemImage: "text.bubble").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            if !p.steps.isEmpty {
+                Button { pick(p.item(for: words, translated: TC), k) } label: { Text(p.steps.map { TC($0.label) }.joined(separator: " — ")).fixedSize(horizontal: false, vertical: true) }.disabled(!p.canRun)
+            }
+            if !p.unknown.isEmpty { Text(TC("Not understood:") + " " + p.unknown.map { "“\($0)”" }.joined(separator: ", ")).font(.callout) }
+            ForEach(p.problems, id: \.self) { Text(TC($0)).font(.callout) }
+        }
+    }
+    func listen(_ k: FileKind, found: MenuItem?) async {
+        let now = words
+        guard now.count > 2, let first = paths.first else { said = nil; saidWords = ""; return }
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        guard !Task.isCancelled else { return }
+        asking = EngineQuestion("plan", path: first, with: ["paths": paths, "words": now]) { e in
+            guard now == words else { return }
+            said = e?.plan
+            saidWords = now
+            guard enter == now else { return }
+            enter = ""
+            submit(found, k)
+        }
+    }
+    func submit(_ found: MenuItem?, _ k: FileKind) {
+        guard saidWords == words || words.count <= 2 else { enter = words; return }
+        if words.count > 2, let p = said, worthShowing(p, found == nil) {
+            if p.isSure { pick(p.item(for: words, translated: TC), k) }
+        } else if let found {
+            pick(found, k)
+        }
     }
     /// The wheel's own groups, so the Hub and the wheel are learned once. Anything turned off on
     /// the wheel is still here, under More.

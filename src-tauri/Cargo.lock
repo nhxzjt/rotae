@@ -4698,7 +4698,7 @@ checksum = "082f11ffa03bbef6c2c6ea6bea1acafaade2fd9050ae0234ab44a2153742b058"
 
 [[package]]
 name = "rotae"
-version = "1.6.1"
+version = "2.0.0"
 dependencies = [
  "age",
  "anyhow",
@@ -4740,6 +4740,7 @@ dependencies = [
  "unicode-normalization",
  "vtracer",
  "webp",
+ "webview2-com",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-registry 0.6.1",

@@ -73,6 +73,25 @@
    "to": "txt"
   },
   {
+   "op": "target_size",
+   "mb": 0.2
+  },
+  {
+   "op": "target_size",
+   "mb": 0.5
+  },
+  {
+   "op": "target_size",
+   "mb": 1
+  },
+  {
+   "op": "target_size",
+   "mb": 2
+  },
+  {
+   "op": "target_size"
+  },
+  {
    "op": "qr_read"
   },
   {
@@ -216,6 +235,25 @@
    "to": "txt"
   },
   {
+   "op": "target_size",
+   "mb": 0.2
+  },
+  {
+   "op": "target_size",
+   "mb": 0.5
+  },
+  {
+   "op": "target_size",
+   "mb": 1
+  },
+  {
+   "op": "target_size",
+   "mb": 2
+  },
+  {
+   "op": "target_size"
+  },
+  {
    "op": "qr_read"
   },
   {
@@ -286,6 +324,10 @@
   }
  ],
  "gif": [
+  {
+   "op": "convert",
+   "to": "mp4"
+  },
   {
    "op": "convert",
    "to": "jpg"
@@ -364,6 +406,25 @@
   {
    "op": "ocr",
    "to": "txt"
+  },
+  {
+   "op": "target_size",
+   "mb": 0.2
+  },
+  {
+   "op": "target_size",
+   "mb": 0.5
+  },
+  {
+   "op": "target_size",
+   "mb": 1
+  },
+  {
+   "op": "target_size",
+   "mb": 2
+  },
+  {
+   "op": "target_size"
   },
   {
    "op": "qr_read"
@@ -930,6 +991,25 @@
   },
   {
    "op": "pdf_text"
+  },
+  {
+   "op": "target_size",
+   "mb": 1
+  },
+  {
+   "op": "target_size",
+   "mb": 5
+  },
+  {
+   "op": "target_size",
+   "mb": 10
+  },
+  {
+   "op": "target_size",
+   "mb": 25
+  },
+  {
+   "op": "target_size"
   },
   {
    "op": "rotate",

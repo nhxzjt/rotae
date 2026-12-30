@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.0
+
+- Say what you want in your own words, in English or Vietnamese: "1600 wide, jpg, under 300 KB" or "bỏ 10 giây đầu, 720p, dưới 10 MB". The search box in the window turns the sentence into steps and shows them; Enter runs them. A word that is not understood is named and nothing runs until you say so. There is no AI model and no network behind it. On 200 sentences written by someone who had not seen the word list, 153 were right, 45 were asked about and 2 were wrong.
+- Steps you typed can be kept as a recipe with one click.
+- The terminal: `rotae do "under 10 MB, 720p" talk.mp4` does the work and prints the paths of the new files, `rotae plan` only says what the steps would be. Both work in PowerShell, cmd, scripts and pipes, on Windows, Linux and the Mac.
+- Fit size for pictures (200 KB, 500 KB, 1 MB, 2 MB or your own) and for PDFs. A picture keeps its size in pixels as long as the quality allows. In a PDF only the pictures get lighter; text stays text.
+- One megabyte is 1,000,000 bytes everywhere now, as upload forms count it. Before, "8 MB" could come out at up to 8.39 million bytes.
+- Exact sizes: "1600 wide", "720p", "fit into 800x600". Pages: "keep pages 1-3, 7", "remove the last page". Times: "keep the last 10 seconds", "cut off the first half minute".
+- Put a subtitle file (.srt, .vtt, .ass) into the picture of a video.
+- A moving GIF stays moving when it is resized, compressed or made to fit a size, and can become an MP4. Before, these actions refused it.
+- On Windows, the windows that wait in the background give their memory back. After a minute without use Rotae keeps about 35 MB in memory where it kept about 96 MB; the wheel still opens in under 40 milliseconds. Measured on one PC.
+- A video or sound file that already fits the limit is left alone and says so, instead of being made worse.
+
 ## 1.6.1
 
 - Zip and Extract work with names in every script. On a Windows set to English (or any language without the letters in question), zipping a file called "Báo cáo.txt", unpacking an archive with such a name inside, or converting a Word document in such a folder failed.

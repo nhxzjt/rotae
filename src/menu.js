@@ -95,7 +95,7 @@ const merge = (title = 'Merging') => ({ label: 'Merge', glyph: '⊕', title, act
 
 function imageMenu(e, multi) {
   const items = [
-    convertItem(['jpg', 'png', 'webp', 'avif', 'pdf', 'ico', 'bmp', 'tiff'], e),
+    convertItem([...(e === 'gif' ? ['mp4'] : []), 'jpg', 'png', 'webp', 'avif', 'pdf', 'ico', 'bmp', 'tiff'], e),
     levels('Compressing'),
     {
       label: 'Resize',
@@ -125,6 +125,7 @@ function imageMenu(e, multi) {
       { label: 'Copy', title: 'Reading text', action: { op: 'ocr', to: 'clipboard' } },
       { label: '.txt', title: 'Reading text', action: { op: 'ocr', to: 'txt' } },
     ] },
+    fitUnder([0.2, 0.5, 1, 2], 2),
     { label: 'Read QR', glyph: '⌗', title: 'Reading QR code', action: { op: 'qr_read' }, keywords: 'qr code scan barcode' },
     { id: 'icon', label: 'Icon', glyph: '◰', def: 0, keywords: 'ico favicon app icon', sub: [
       { label: 'App .ico', title: 'Making icon', action: { op: 'icon_set', web: false } },
@@ -141,17 +142,18 @@ function imageMenu(e, multi) {
   return { center, items, extra };
 }
 
-const fitSize = {
+const fitUnder = (limits, def) => ({
   id: 'fit-size',
   label: 'Fit size',
   glyph: '⊡',
-  def: 1,
-  keywords: 'target size limit discord zalo email mb',
+  def,
+  keywords: 'target size limit under maximum discord zalo email mb kb',
   sub: [
-    ...[8, 10, 25, 50].map((mb) => ({ label: `${mb} MB`, title: `Fitting into ${mb} MB`, action: { op: 'target_size', mb } })),
+    ...limits.map((mb) => (mb < 1 ? { label: `${mb * 1000} KB`, title: `Fitting into ${mb * 1000} KB`, action: { op: 'target_size', mb } } : { label: `${mb} MB`, title: `Fitting into ${mb} MB`, action: { op: 'target_size', mb } })),
     { label: 'Custom', title: 'Fitting size', action: { op: 'target_size' }, ask: [{ key: 'mb', label: 'Size limit (MB)', type: 'number', number: true }] },
   ],
-};
+});
+const fitSize = fitUnder([8, 10, 25, 50], 1);
 const speed = {
   label: 'Speed',
   glyph: '»',
@@ -258,6 +260,7 @@ function pdfMenu(multi) {
   else items.push({ label: 'Pages', glyph: '▤', editor: 'pages', keywords: 'reorder delete remove rotate extract' }, { label: 'Sign', glyph: '✍', editor: 'sign', keywords: 'signature stamp' });
   items.push({ label: 'Text', glyph: 'T', title: 'Getting text', action: { op: 'pdf_text' }, keywords: 'ocr extract txt scanned' }, cleanFor(multi, "pdf"));
   const extra = [
+    fitUnder([1, 5, 10, 25], 1),
     { label: 'Rotate', glyph: '↻', def: 0, sub: [90, 180, 270].map((d) => ({ label: `${d}°`, title: `Rotating ${d}°`, action: { op: 'rotate', deg: d } })) },
     { label: 'Page numbers', glyph: '№', title: 'Numbering pages', action: { op: 'page_numbers' } },
     { label: 'Watermark', glyph: '©', title: 'Adding watermark', action: { op: 'watermark' }, ask: [{ key: 'text', label: 'Watermark text' }], keywords: 'draft confidential' },

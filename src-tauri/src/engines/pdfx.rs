@@ -12,6 +12,7 @@ pub fn handles(a: &Action) -> bool {
     matches!(
         a,
         Action::Pages { .. }
+            | Action::PickPages { .. }
             | Action::PageNumbers
             | Action::Watermark { .. }
             | Action::Stamp { .. }
@@ -39,6 +40,12 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
             save(&doc, src, "Rotated")?
         }
         Action::Pages { order, rotate } => return pages(&doc, src, order, rotate),
+        Action::PickPages { list, drop } => {
+            let n = doc.pages().len() as u32;
+            let named = listed(list, n)?;
+            let order: Vec<u32> = if *drop { (0..n).filter(|p| !named.contains(p)).collect() } else { named };
+            return pages(&doc, src, &order, &[]);
+        }
         Action::PageNumbers => {
             let font = doc.fonts_mut().helvetica();
             let n = doc.pages().len();
@@ -256,6 +263,33 @@ fn rotation_deg(r: PdfPageRenderRotation) -> u32 {
 }
 
 /// Keeps the listed pages (0-based) in that order, each turned by `rotate[i]` degrees.
+fn listed(list: &str, count: u32) -> Result<Vec<u32>> {
+    let page = |s: &str| -> Result<u32> {
+        let v: i64 = s.trim().parse().ok().context("write pages like 1-3, 5")?;
+        let at = if v < 0 { count as i64 + v } else { v - 1 };
+        if v == 0 || at < 0 || at >= count as i64 {
+            bail!("this PDF has {count} pages, there is no page {}", v.abs());
+        }
+        Ok(at as u32)
+    };
+    let mut out = Vec::new();
+    for part in list.split(',').filter(|p| !p.trim().is_empty()) {
+        let dash = part.char_indices().skip(1).find(|c| c.1 == '-').map(|c| c.0);
+        match dash {
+            Some(d) => {
+                let (a, b) = (page(&part[..d])?, page(&part[d + 1..])?);
+                if a <= b {
+                    out.extend(a..=b);
+                } else {
+                    out.extend((b..=a).rev());
+                }
+            }
+            None => out.push(page(part)?),
+        }
+    }
+    Ok(out)
+}
+
 fn pages(doc: &PdfDocument, src: &Path, order: &[u32], rotate: &[u32]) -> Result<Vec<PathBuf>> {
     if order.is_empty() {
         bail!("no pages left");

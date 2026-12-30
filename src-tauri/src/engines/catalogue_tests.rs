@@ -132,6 +132,7 @@ const EXPECTED_REFUSALS: &[(&str, &str, &str)] = &[
     ("extract_images", "pdf", "no images"),
     ("convert", "json", "needs a JSON list"),
     ("frames", "mp4", "no frames"),
+    ("target_size", "", "already small enough"),
 ];
 
 /// Needs something this test machine does not have, with the reason.

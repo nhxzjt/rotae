@@ -72,7 +72,7 @@ fn check_out(out: &Path, why: &str) -> Result<()> {
 }
 
 fn file_mb(p: &Path) -> f64 {
-    std::fs::metadata(p).map(|m| m.len() as f64 / 1048576.0).unwrap_or(0.0)
+    std::fs::metadata(p).map(|m| m.len() as f64 / 1e6).unwrap_or(0.0)
 }
 
 fn trim_num(f: f64) -> String {
@@ -128,6 +128,13 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
             args.extend(with_vf(codec_args(&to)?, format!("scale=-2:'min(ih,{value})',{EVEN}")));
             out_path(src, Some(&format!("{value}p")), &to)
         }
+        Action::Fit { width, height } if is_video => {
+            let size = tools::video_size(src).context("couldn't read the size of this video")?;
+            let (w, h) = super::image::fitted(size, (*width, *height)).with_context(|| format!("this video is already small enough ({} × {})", size.0, size.1))?;
+            let to = same_or(src, "mp4");
+            args.extend(with_vf(codec_args(&to)?, format!("scale={}:{}", (w / 2 * 2).max(2), (h / 2 * 2).max(2))));
+            out_path(src, Some(&format!("{w}x{h}")), &to)
+        }
         Action::Mute if is_video => {
             args.extend(s(&["-map", "0:v", "-c", "copy", "-an"]));
             out_path(src, Some("Muted"), &ext(src))
@@ -158,6 +165,12 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
             out_path(src, Some("Clean"), &ext(src))
         }
         Action::Trim { start, end } => {
+            let from_the_end = |t: f64| if t < 0.0 { (total + t).max(0.0) } else { t };
+            if (*start < 0.0 || *end < 0.0) && total <= 0.0 {
+                bail!("couldn't read the length");
+            }
+            let end = &if total > 0.0 { from_the_end(*end).min(total.max(*start)) } else { *end };
+            let start = &from_the_end(*start);
             if end <= start {
                 bail!("the end must be after the start");
             }
@@ -257,13 +270,18 @@ impl Drop for PassLog {
 
 /// Two-pass encode at the bitrate that lands just under `mb` megabytes.
 fn target_size(src: &Path, mb: f64, progress: Progress) -> Result<Vec<PathBuf>> {
+    let limit = super::limit_bytes(mb)?;
+    let had = std::fs::metadata(src)?.len();
+    if had <= limit {
+        bail!("this file is already small enough ({})", super::size_label(had as f64 / 1e6));
+    }
     let dur = tools::duration(src);
     if dur <= 0.0 {
         bail!("couldn't read the length");
     }
-    let budget_kbit = mb * 8.0 * 1024.0 * 0.95; // 5% for container overhead
+    let budget_kbit = mb * 8.0 * 1000.0 * 0.95;
     let src_s = src.to_string_lossy().into_owned();
-    let label = format!("{} MB", trim_num(mb));
+    let label = super::size_label(mb);
     let too_big = format!("couldn't get it under {label}; try a bigger size");
     if kind(src) == Kind::Audio {
         let mut kbps = (budget_kbit / dur).clamp(16.0, 320.0);
@@ -275,7 +293,7 @@ fn target_size(src: &Path, mb: f64, progress: Progress) -> Result<Vec<PathBuf>> 
             check_out(&out, "the result came out empty")?;
             let size = file_mb(&out);
             if size <= mb {
-                note(&format!("{size:.1} MB (limit {label})"));
+                note(&format!("{} (limit {label})", super::size_label(size)));
                 return Ok(vec![out]);
             }
             if kbps <= 16.0 {
@@ -339,7 +357,7 @@ fn target_size(src: &Path, mb: f64, progress: Progress) -> Result<Vec<PathBuf>> 
         check_out(&out, "the result came out empty")?;
         let size = file_mb(&out);
         if size <= mb {
-            note(&format!("{size:.1} MB (limit {label})"));
+            note(&format!("{} (limit {label})", super::size_label(size)));
             return Ok(vec![out]);
         }
         // the encoder overshot: one more try a little lower, then give up honestly
@@ -366,6 +384,87 @@ fn frames(src: &Path, every: f64, progress: Progress) -> Result<Vec<PathBuf>> {
 /// concat-demuxer line for a path ('…' quoting, single quotes escaped).
 fn concat_line(p: &Path) -> String {
     format!("file '{}'\n", p.to_string_lossy().replace('\'', "'\\''"))
+}
+
+pub fn moving_gif(src: &Path, action: &Action, progress: Progress) -> Option<Result<PathBuf>> {
+    let gif = |(w, h): (u32, u32), colours: u32, out: &Path| -> Result<()> {
+        let look = format!(
+            "scale={w}:{h}:flags=lanczos,split[a][b];[a]palettegen=max_colors={colours}:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
+        );
+        tools::ffmpeg(&s(&["-i", &src.to_string_lossy(), "-vf", &look, "-loop", "0", &out.to_string_lossy()]), tools::duration(src), progress)?;
+        check_out(out, "the result came out empty")
+    };
+    let size = || tools::video_size(src).context("couldn't read the size of this picture");
+    let share = |(w, h): (u32, u32), by: f64| (((w as f64 * by).round() as u32).max(1), ((h as f64 * by).round() as u32).max(1));
+    let made = || -> Result<PathBuf> {
+        match action {
+            Action::Convert { to } => {
+                let out = out_path(src, None, to);
+                let mut args = s(&["-i", &src.to_string_lossy()]);
+                args.extend(codec_args(to)?);
+                args.push(out.to_string_lossy().into_owned());
+                tools::ffmpeg(&args, tools::duration(src), progress)?;
+                check_out(&out, "the result came out empty")?;
+                Ok(out)
+            }
+            Action::Resize { value } => {
+                let out = out_path(src, Some(&format!("{value}%")), "gif");
+                gif(share(size()?, *value as f64 / 100.0), 256, &out)?;
+                Ok(out)
+            }
+            Action::Fit { width, height } => {
+                let had = size()?;
+                let (w, h) = super::image::fitted(had, (*width, *height)).with_context(|| format!("this picture is already small enough ({} × {})", had.0, had.1))?;
+                let out = out_path(src, Some(&format!("{w}x{h}")), "gif");
+                gif((w, h), 256, &out)?;
+                Ok(out)
+            }
+            Action::Compress { level } => {
+                let colours = match level {
+                    Level::Low => 160,
+                    Level::Medium => 80,
+                    Level::High => 32,
+                };
+                let out = out_path(src, Some("Compressed"), "gif");
+                gif(size()?, colours, &out)?;
+                super::kept_if_smaller(src, out)
+            }
+            Action::TargetSize { mb } => gif_under(src, *mb, size()?, &|sides, out| gif(share(size()?, sides), 128, out)),
+            _ => bail!("not for a moving picture"),
+        }
+    };
+    let handled = match action {
+        Action::Convert { to } => matches!(to.as_str(), "mp4" | "webm" | "mov" | "mkv"),
+        Action::Resize { .. } | Action::Fit { .. } | Action::Compress { .. } | Action::TargetSize { .. } => true,
+        _ => false,
+    };
+    handled.then(made)
+}
+
+fn gif_under(src: &Path, mb: f64, had: (u32, u32), make: &dyn Fn(f64, &Path) -> Result<()>) -> Result<PathBuf> {
+    let limit = super::limit_bytes(mb)?;
+    let label = super::size_label(mb);
+    let before = std::fs::metadata(src)?.len();
+    if before <= limit {
+        bail!("this picture is already small enough ({})", super::size_label(before as f64 / 1e6));
+    }
+    let out = out_path(src, Some(&label), "gif");
+    let mut by = 1.0;
+    for _ in 0..7 {
+        make(by, &out)?;
+        let now = std::fs::metadata(&out)?.len();
+        if now <= limit {
+            let size = super::size_label(now as f64 / 1e6);
+            note(&if by == 1.0 {
+                format!("{size} (limit {label})")
+            } else {
+                format!("{size} (limit {label}), now {} × {}", (had.0 as f64 * by).round(), (had.1 as f64 * by).round())
+            });
+            return Ok(out);
+        }
+        by *= ((limit as f64 / now as f64).sqrt() * 0.95).clamp(0.2, 0.95);
+    }
+    bail!("couldn't get it under {label}; try a bigger size")
 }
 
 /// Images → MP4, each shown for `seconds`, letterboxed to the first image's size.
@@ -469,30 +568,52 @@ fn transcribe(src: &Path, burn: bool, progress: Progress) -> Result<Vec<PathBuf>
         let _ = std::fs::remove_file(&srt_tmp);
         return Ok(vec![srt]);
     }
-    // subtitles= can't take a drive letter easily, so ffmpeg runs from the temp folder
-    let dir = srt_tmp.parent().context("no folder")?.to_path_buf();
-    let rel = srt_tmp.file_name().context("no name")?.to_string_lossy().into_owned();
-    let out = out_path(src, Some("Subtitled"), "mp4");
-    let mut args = s(&["-i", &src.to_string_lossy()]);
-    args.extend(with_vf(
-        codec_args("mp4")?,
-        format!(
-            "subtitles={rel}:force_style='FontName={},FontSize=20,Outline=1.2,Shadow=0',{EVEN}",
-            if cfg!(windows) {
-                "Segoe UI"
-            } else if cfg!(target_os = "macos") {
-                "Helvetica"
-            } else {
-                "Sans"
-            }
-        ),
-    ));
-    args.push(out.to_string_lossy().into_owned());
-    let r = tools::ffmpeg_in(Some(&dir), &args, dur, &|p| progress(0.7 + p * 0.3));
+    let r = burn_in(src, &srt_tmp, dur, &|p| progress(0.7 + p * 0.3));
     let _ = std::fs::remove_file(&srt_tmp);
-    r?;
+    Ok(vec![srt, r?])
+}
+
+fn burn_in(src: &Path, words: &Path, dur: f64, progress: Progress) -> Result<PathBuf> {
+    // subtitles= can't take a drive letter easily, so ffmpeg runs from the temp folder
+    let dir = words.parent().context("no folder")?.to_path_buf();
+    let rel = words.file_name().context("no name")?.to_string_lossy().into_owned();
+    let out = out_path(src, Some("Subtitled"), "mp4");
+    let font = if cfg!(windows) {
+        "Segoe UI"
+    } else if cfg!(target_os = "macos") {
+        "Helvetica"
+    } else {
+        "Sans"
+    };
+    let look = if ext(words) == "ass" { String::new() } else { format!(":force_style='FontName={font},FontSize=20,Outline=1.2,Shadow=0'") };
+    let mut args = s(&["-i", &src.to_string_lossy()]);
+    args.extend(with_vf(codec_args("mp4")?, format!("subtitles={rel}{look},{EVEN}")));
+    args.push(out.to_string_lossy().into_owned());
+    tools::ffmpeg_in(Some(&dir), &args, dur, progress)?;
     check_out(&out, "the result came out empty")?;
-    Ok(vec![srt, out])
+    Ok(out)
+}
+
+pub fn burn_file(paths: &[PathBuf], progress: Progress) -> Result<Vec<PathBuf>> {
+    let exts: Vec<String> = paths.iter().map(|p| ext(p)).collect();
+    if !super::say::is_film_with_subtitles(&exts) {
+        bail!("this needs one video and one subtitle file (.srt, .vtt or .ass)");
+    }
+    let at = usize::from(kind(&paths[0]) != Kind::Video);
+    let (film, words) = (&paths[at], &paths[1 - at]);
+    let bytes = super::files::read_capped(words, 20)?;
+    let wide = |b: &[u8], read: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| read(*c)).collect::<Vec<_>>());
+    let text = match bytes.as_slice() {
+        [0xFF, 0xFE, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => wide(rest, u16::from_be_bytes),
+        b => String::from_utf8(b.to_vec()).context("this subtitle file isn't saved as UTF-8 text; save it as UTF-8 and try again")?,
+    };
+    let kind_of_words = if ext(words) == "ssa" { "ass".to_string() } else { ext(words) };
+    let copy = temp_file(&kind_of_words);
+    std::fs::write(&copy, text)?;
+    let made = burn_in(film, &copy, tools::duration(film), progress);
+    let _ = std::fs::remove_file(&copy);
+    Ok(vec![made?])
 }
 
 pub fn merge(paths: &[PathBuf], progress: Progress) -> Result<Vec<PathBuf>> {

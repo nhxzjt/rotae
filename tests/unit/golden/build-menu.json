@@ -220,6 +220,62 @@
     ]
    },
    {
+    "id": "fit-size",
+    "label": "Fit size",
+    "glyph": "⊡",
+    "def": 2,
+    "keywords": "target size limit under maximum discord zalo email mb kb",
+    "sub": [
+     {
+      "label": "200 KB",
+      "title": "Fitting into 200 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.2
+      }
+     },
+     {
+      "label": "500 KB",
+      "title": "Fitting into 500 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.5
+      }
+     },
+     {
+      "label": "1 MB",
+      "title": "Fitting into 1 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 1
+      }
+     },
+     {
+      "label": "2 MB",
+      "title": "Fitting into 2 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 2
+      }
+     },
+     {
+      "label": "Custom",
+      "title": "Fitting size",
+      "action": {
+       "op": "target_size"
+      },
+      "ask": [
+       {
+        "key": "mb",
+        "label": "Size limit (MB)",
+        "type": "number",
+        "number": true
+       }
+      ]
+     }
+    ]
+   },
+   {
     "label": "Read QR",
     "glyph": "⌗",
     "title": "Reading QR code",
@@ -681,6 +737,62 @@
        "op": "ocr",
        "to": "txt"
       }
+     }
+    ]
+   },
+   {
+    "id": "fit-size",
+    "label": "Fit size",
+    "glyph": "⊡",
+    "def": 2,
+    "keywords": "target size limit under maximum discord zalo email mb kb",
+    "sub": [
+     {
+      "label": "200 KB",
+      "title": "Fitting into 200 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.2
+      }
+     },
+     {
+      "label": "500 KB",
+      "title": "Fitting into 500 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.5
+      }
+     },
+     {
+      "label": "1 MB",
+      "title": "Fitting into 1 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 1
+      }
+     },
+     {
+      "label": "2 MB",
+      "title": "Fitting into 2 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 2
+      }
+     },
+     {
+      "label": "Custom",
+      "title": "Fitting size",
+      "action": {
+       "op": "target_size"
+      },
+      "ask": [
+       {
+        "key": "mb",
+        "label": "Size limit (MB)",
+        "type": "number",
+        "number": true
+       }
+      ]
      }
     ]
    },
@@ -1150,6 +1262,62 @@
     ]
    },
    {
+    "id": "fit-size",
+    "label": "Fit size",
+    "glyph": "⊡",
+    "def": 2,
+    "keywords": "target size limit under maximum discord zalo email mb kb",
+    "sub": [
+     {
+      "label": "200 KB",
+      "title": "Fitting into 200 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.2
+      }
+     },
+     {
+      "label": "500 KB",
+      "title": "Fitting into 500 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.5
+      }
+     },
+     {
+      "label": "1 MB",
+      "title": "Fitting into 1 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 1
+      }
+     },
+     {
+      "label": "2 MB",
+      "title": "Fitting into 2 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 2
+      }
+     },
+     {
+      "label": "Custom",
+      "title": "Fitting size",
+      "action": {
+       "op": "target_size"
+      },
+      "ask": [
+       {
+        "key": "mb",
+        "label": "Size limit (MB)",
+        "type": "number",
+        "number": true
+       }
+      ]
+     }
+    ]
+   },
+   {
     "label": "Read QR",
     "glyph": "⌗",
     "title": "Reading QR code",
@@ -1398,6 +1566,14 @@
     "glyph": "⇄",
     "sub": [
      {
+      "label": "MP4",
+      "title": "Converting to MP4",
+      "action": {
+       "op": "convert",
+       "to": "mp4"
+      }
+     },
+     {
       "label": "JPG",
       "title": "Converting to JPG",
       "action": {
@@ -1611,6 +1787,62 @@
        "op": "ocr",
        "to": "txt"
       }
+     }
+    ]
+   },
+   {
+    "id": "fit-size",
+    "label": "Fit size",
+    "glyph": "⊡",
+    "def": 2,
+    "keywords": "target size limit under maximum discord zalo email mb kb",
+    "sub": [
+     {
+      "label": "200 KB",
+      "title": "Fitting into 200 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.2
+      }
+     },
+     {
+      "label": "500 KB",
+      "title": "Fitting into 500 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.5
+      }
+     },
+     {
+      "label": "1 MB",
+      "title": "Fitting into 1 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 1
+      }
+     },
+     {
+      "label": "2 MB",
+      "title": "Fitting into 2 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 2
+      }
+     },
+     {
+      "label": "Custom",
+      "title": "Fitting size",
+      "action": {
+       "op": "target_size"
+      },
+      "ask": [
+       {
+        "key": "mb",
+        "label": "Size limit (MB)",
+        "type": "number",
+        "number": true
+       }
+      ]
      }
     ]
    },
@@ -2070,6 +2302,62 @@
        "op": "ocr",
        "to": "txt"
       }
+     }
+    ]
+   },
+   {
+    "id": "fit-size",
+    "label": "Fit size",
+    "glyph": "⊡",
+    "def": 2,
+    "keywords": "target size limit under maximum discord zalo email mb kb",
+    "sub": [
+     {
+      "label": "200 KB",
+      "title": "Fitting into 200 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.2
+      }
+     },
+     {
+      "label": "500 KB",
+      "title": "Fitting into 500 KB",
+      "action": {
+       "op": "target_size",
+       "mb": 0.5
+      }
+     },
+     {
+      "label": "1 MB",
+      "title": "Fitting into 1 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 1
+      }
+     },
+     {
+      "label": "2 MB",
+      "title": "Fitting into 2 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 2
+      }
+     },
+     {
+      "label": "Custom",
+      "title": "Fitting size",
+      "action": {
+       "op": "target_size"
+      },
+      "ask": [
+       {
+        "key": "mb",
+        "label": "Size limit (MB)",
+        "type": "number",
+        "number": true
+       }
+      ]
      }
     ]
    },
@@ -3553,7 +3841,7 @@
     "label": "Fit size",
     "glyph": "⊡",
     "def": 1,
-    "keywords": "target size limit discord zalo email mb",
+    "keywords": "target size limit under maximum discord zalo email mb kb",
     "sub": [
      {
       "label": "8 MB",
@@ -3929,7 +4217,7 @@
     "label": "Fit size",
     "glyph": "⊡",
     "def": 1,
-    "keywords": "target size limit discord zalo email mb",
+    "keywords": "target size limit under maximum discord zalo email mb kb",
     "sub": [
      {
       "label": "8 MB",
@@ -4282,6 +4570,62 @@
   ],
   "extra": [
    {
+    "id": "fit-size",
+    "label": "Fit size",
+    "glyph": "⊡",
+    "def": 1,
+    "keywords": "target size limit under maximum discord zalo email mb kb",
+    "sub": [
+     {
+      "label": "1 MB",
+      "title": "Fitting into 1 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 1
+      }
+     },
+     {
+      "label": "5 MB",
+      "title": "Fitting into 5 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 5
+      }
+     },
+     {
+      "label": "10 MB",
+      "title": "Fitting into 10 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 10
+      }
+     },
+     {
+      "label": "25 MB",
+      "title": "Fitting into 25 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 25
+      }
+     },
+     {
+      "label": "Custom",
+      "title": "Fitting size",
+      "action": {
+       "op": "target_size"
+      },
+      "ask": [
+       {
+        "key": "mb",
+        "label": "Size limit (MB)",
+        "type": "number",
+        "number": true
+       }
+      ]
+     }
+    ]
+   },
+   {
     "label": "Rotate",
     "glyph": "↻",
     "def": 0,
@@ -4596,6 +4940,62 @@
    }
   ],
   "extra": [
+   {
+    "id": "fit-size",
+    "label": "Fit size",
+    "glyph": "⊡",
+    "def": 1,
+    "keywords": "target size limit under maximum discord zalo email mb kb",
+    "sub": [
+     {
+      "label": "1 MB",
+      "title": "Fitting into 1 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 1
+      }
+     },
+     {
+      "label": "5 MB",
+      "title": "Fitting into 5 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 5
+      }
+     },
+     {
+      "label": "10 MB",
+      "title": "Fitting into 10 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 10
+      }
+     },
+     {
+      "label": "25 MB",
+      "title": "Fitting into 25 MB",
+      "action": {
+       "op": "target_size",
+       "mb": 25
+      }
+     },
+     {
+      "label": "Custom",
+      "title": "Fitting size",
+      "action": {
+       "op": "target_size"
+      },
+      "ask": [
+       {
+        "key": "mb",
+        "label": "Size limit (MB)",
+        "type": "number",
+        "number": true
+       }
+      ]
+     }
+    ]
+   },
    {
     "label": "Rotate",
     "glyph": "↻",

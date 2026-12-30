@@ -19,6 +19,7 @@ mod platform;
 mod settings;
 mod share;
 mod shell;
+mod terminal;
 #[cfg(test)]
 mod testdir;
 mod tray;
@@ -189,18 +190,48 @@ impl Selection {
     }
 }
 
+fn use_the_terminal() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::{
+            Storage::FileSystem::{GetFileType, FILE_TYPE_CHAR, FILE_TYPE_UNKNOWN},
+            System::Console::{AttachConsole, GetConsoleMode, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
+        };
+        let given = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| (which, GetStdHandle(which)));
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        for (which, handle) in given {
+            let mut mode = 0;
+            let kind = GetFileType(handle);
+            let sent_elsewhere = kind != FILE_TYPE_UNKNOWN && (kind != FILE_TYPE_CHAR || GetConsoleMode(handle, &mut mode) == 0);
+            if sent_elsewhere {
+                SetStdHandle(which, handle);
+            }
+        }
+    }
+}
+
+fn bin_dir_without_app() -> std::path::PathBuf {
+    let me =
+        tauri::utils::PackageInfo { name: "Rotae".into(), version: env!("CARGO_PKG_VERSION").parse().expect("our own version"), authors: "", description: "", crate_name: "rotae" };
+    let bundled = tauri::utils::platform::resource_dir(&me, &tauri::utils::Env::default()).map(|d| d.join("resources").join("bin")).unwrap_or_default();
+    if cfg!(debug_assertions) && !bundled.exists() {
+        return std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources").join("bin");
+    }
+    bundled
+}
+
 /// The two jobs the installers ask of the program itself, without a window: `--install-addons` and, on
 /// Windows, `--path add|remove`. Gives the exit code, or nothing when the app should start as usual.
 pub fn setup_command() -> Option<i32> {
-    let mut args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
-    let done = match (args.next()?.as_str(), args.next().as_deref()) {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if terminal::asked(&args) {
+        use_the_terminal();
+        engines::tools::set_bin_dir(bin_dir_without_app());
+        return Some(terminal::answer(&args, &mut std::io::stdout(), &mut std::io::stderr()));
+    }
+    let done = match (args.first()?.as_str(), args.get(1).map(String::as_str)) {
         ("--install-addons", None) => {
-            // a program with windows isn't given the terminal it was started from
-            #[cfg(windows)]
-            unsafe {
-                use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
-                AttachConsole(ATTACH_PARENT_PROCESS);
-            }
+            use_the_terminal();
             engines::addons::install_all()
         }
         #[cfg(windows)]
@@ -241,6 +272,7 @@ pub fn run() {
             settings::get_autostart,
             settings::set_autostart,
             jobs::run_action,
+            jobs::plan_words,
             jobs::jobs_left,
             jobs::reveal,
             jobs::get_history,
@@ -336,7 +368,10 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("failed to start Rotae")
-        .run(|_, ev| {
+        .run(|app, ev| {
+            if let RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, .. } = &ev {
+                windows::rest_soon(app);
+            }
             // keep running in the tray when editor windows close
             if let RunEvent::ExitRequested { code, .. } = &ev {
                 log(&format!("exit requested, code {code:?}"));

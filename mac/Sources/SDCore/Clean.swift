@@ -114,7 +114,7 @@ public struct PlaceWords: Decodable, Equatable {
 }
 
 public final class Sentences {
-    public static let files = ["i18n-clean", "i18n", "places", "boxes"]
+    public static let files = ["i18n-clean", "i18n-say", "i18n", "places", "boxes"]
     private let table: JSValue
 
     public init?(folder: URL) {

@@ -27,6 +27,7 @@ const COMMANDS: &[&str] = &[
     "overlay_hide",
     "pdf_thumbs",
     "pentest_tools",
+    "plan_words",
     "read_text",
     "rename_files",
     "report_bug",

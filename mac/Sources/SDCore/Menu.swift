@@ -113,7 +113,11 @@ let tagsItem = MenuItem("Finder tag", "tag", sub: ["Red", "Orange", "Yellow", "G
 func fileTools() -> [MenuItem] { [local("Open", "arrow.up.right.square", "open"), local("Show in Finder", "folder", "reveal"), local("Quick Look", "eye", "peek", keywords: "preview"), local("Copy file", "doc.on.clipboard", "copy-file"), local("Duplicate", "plus.square.on.square", "duplicate"), local("Move to Trash", "trash", "trash", keywords: "delete remove"), tagsItem, local("Terminal here", "terminal", "terminal", keywords: "shell command line cd folder developer"), local("AirDrop", "wave.3.right.circle", "airdrop", keywords: "send share"), local("Mail", "envelope", "mail", keywords: "send email attach"), local("Rename", "pencil.line", "rename", keywords: "batch")] }
 func common() -> [MenuItem] { [shelfItem, upload, identifyItem, vtItem, encryptItem, shredItem, locksItem, verifyItem, pathAsItem, base64Item] + fileTools() }
 
-let fitSize = kw(MenuItem("Fit size", "scalemass", sub: [8.0, 10, 25, 50].map { mb in MenuItem("\(Int(mb)) MB", title: "Fitting into \(Int(mb)) MB", action: act("target_size", ["mb": n(mb)])) } + [asks(MenuItem("Custom", title: "Fitting size", action: act("target_size")), [AskField(key: "mb", label: "Size limit (MB)", kind: "number")])], def: 1, id: "fit-size"), "target size limit discord zalo email mb")
+func fitUnder(_ limits: [Double], _ def: Int) -> MenuItem {
+    func name(_ mb: Double) -> String { mb < 1 ? "\(Int((mb * 1000).rounded())) KB" : "\(Int(mb)) MB" }
+    return kw(MenuItem("Fit size", "scalemass", sub: limits.map { mb in MenuItem(name(mb), title: "Fitting into \(name(mb))", action: act("target_size", ["mb": n(mb)])) } + [asks(MenuItem("Custom", title: "Fitting size", action: act("target_size")), [AskField(key: "mb", label: "Size limit (MB)", kind: "number")])], def: def, id: "fit-size"), "target size limit discord zalo email mb")
+}
+let fitSize = fitUnder([8, 10, 25, 50], 1)
 let speedItem = MenuItem("Speed", "forward", sub: [0.5, 1.5, 2, 4].map { f in MenuItem("\(f.formatted())×", title: "Changing speed to \(f.formatted())×", action: act("speed", ["factor": n(f)])) }, def: 2)
 let cleanAudio = kw(MenuItem("Fix sound", "waveform", sub: [MenuItem("Denoise", title: "Removing noise", action: act("audio_fix", ["mode": .s("denoise")])), MenuItem("Loudness", title: "Normalizing loudness", action: act("audio_fix", ["mode": .s("normalize")]))], id: "clean-audio"), "denoise noise loudness normalize volume")
 func subtitles(_ video: Bool) -> MenuItem { kw(MenuItem("Subtitles", "captions.bubble", sub: [MenuItem(".srt", title: "Transcribing", action: act("transcribe", ["burn": .b(false)]))] + (video ? [MenuItem("Burn in", title: "Adding subtitles", action: act("transcribe", ["burn": .b(true)]))] : [])), "transcribe speech to text whisper srt captions") }
@@ -127,6 +131,7 @@ func imageMenu(_ e: String, _ multi: Bool, smart: Bool = false) -> Menu {
     items.append(clean(e, multi))
     let x: [MenuItem] = [
         kw(MenuItem("Copy text", "text.viewfinder", sub: [MenuItem("Copy", title: "Reading text", action: act("ocr", ["to": .s("clipboard")])), MenuItem(".txt", title: "Reading text", action: act("ocr", ["to": .s("txt")]))], id: "ocr"), "ocr recognise read text scan"),
+        fitUnder([0.2, 0.5, 1, 2], 2),
         kw(MenuItem("Read QR", "qrcode.viewfinder", title: "Reading QR code", action: act("qr_read")), "qr code scan barcode"),
         kw(MenuItem("Icon", "app.dashed", sub: [MenuItem("App .ico", title: "Making icon", action: act("icon_set", ["web": .b(false)])), MenuItem("Favicons", title: "Making favicons", action: act("icon_set", ["web": .b(true)]))], id: "icon"), "ico favicon app icon"),
         kw(MenuItem("Colours", "paintpalette", title: "Finding colours", action: act("palette")), "palette colors hex"),
@@ -176,6 +181,7 @@ func pdfMenu(_ multi: Bool, smart: Bool = false) -> Menu {
     items.append(clean("pdf", multi))
     let extra = [searchablePDF, invoiceLog, hidePrivate] + (multi ? [] : [tool("Statement", "banknote", "Reading the statement", "ledger", "statement", id: "statement", keywords: "bank statement sao kê pdf to excel xlsx table rows")]) + (smart ? onDevice() : []) + [rotateItem, MenuItem("Page numbers", "list.number", title: "Numbering pages", action: act("page_numbers")),
                  kw(asks(MenuItem("Watermark", "c.circle", title: "Adding watermark", action: act("watermark")), [AskField(key: "text", label: "Watermark text")]), "draft confidential"),
+                 fitUnder([1, 5, 10, 25], 1),
                  kw(MenuItem("Images", "photo.stack", title: "Extracting images", action: act("extract_images")), "extract pictures"),
                  kw(asks(MenuItem("Password", "lock", title: "Protecting", action: act("protect")), [pw]), "encrypt lock protect"),
                  kw(asks(MenuItem("Unlock", "lock.open", title: "Unlocking", action: act("unprotect")), [pwOnce]), "remove password decrypt")] + common()

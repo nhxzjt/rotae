@@ -3,9 +3,11 @@
 // translate="no" and left alone.
 
 import { CLEAN, cleanRules } from './i18n-clean.js';
+import { SAY, sayRules } from './i18n-say.js';
 
 const VI = {
   ...CLEAN,
+  ...SAY,
   // the windows
   'Drop a file.': 'Thả file vào đây.',
   'Everything Rotae can do with it shows up here. Anywhere else, drag a file and hold Shift.': 'Mọi việc Rotae làm được với file sẽ hiện ở đây. Ở nơi khác, cứ kéo file rồi giữ Shift.',
@@ -269,7 +271,7 @@ const VI = {
   'That add-on is already downloading.': 'Tiện ích này đang được tải.', 'Wait for it to finish, then try again.': 'Đợi tải xong rồi thử lại.',
   'The old add-on is still being used by a running action.': 'Bản tiện ích cũ vẫn đang được một thao tác sử dụng.', 'Wait for running actions to finish, then try again.': 'Đợi các thao tác đang chạy xong rồi thử lại.',
   'This picture is animated; the action would keep only its first frame.': 'Ảnh này là ảnh động; thao tác này sẽ chỉ giữ khung hình đầu.',
-  'Convert it to MP4 or WebM video first if you want to keep the animation.': 'Hãy chuyển sang video MP4 hoặc WebM trước nếu muốn giữ chuyển động.',
+  'Convert it to MP4 first if you want to keep the animation.': 'Hãy chuyển sang MP4 trước nếu muốn giữ chuyển động.',
   'Compressing would not make this file smaller.': 'Nén không làm file nhỏ hơn được.', 'Nothing to do: the file is already compact.': 'Không cần làm gì: file đã gọn sẵn.',
   'This PDF has no pages.': 'PDF này không có trang nào.', 'It may be damaged. Open it in a PDF reader to check.': 'File có thể bị hỏng. Mở bằng trình đọc PDF để kiểm tra.',
   'PowerPoint is open, and Rotae won’t take over your open presentations.': 'PowerPoint đang mở, và Rotae không can thiệp vào các bài trình chiếu bạn đang mở.',
@@ -424,6 +426,7 @@ const RULES = [
   [/^Page\(s\) ([\d, ]+): (.+)$/, (_, pages, what) => `Trang ${pages}: ${t(what)}`],
   [/^Not in the copy: (.+)$/, (_, all) => `Không có trong bản sao: ${all.split('; ').map(t).join('; ')}`],
   ...cleanRules(t),
+  ...sayRules(t),
 ];
 
 let on = false;

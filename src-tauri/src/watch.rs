@@ -138,6 +138,8 @@ fn unattended_ok(a: &Action) -> bool {
         | Action::Hashes { .. }
         | Action::Identify
         | Action::TargetSize { .. }
+        | Action::Fit { .. }
+        | Action::PickPages { .. }
         | Action::Speed { .. }
         | Action::Flip { .. }
         | Action::Thumbnail

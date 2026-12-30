@@ -1,6 +1,6 @@
 [package]
 name = "rotae"
-version = "1.6.1"
+version = "2.0.0"
 edition = "2021"
 publish = false
 
@@ -80,6 +80,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Time",
 ] }
 windows-registry = "0.6.1"
+webview2-com = "0.39"
 # the macro that makes the wheel's drop target needs this crate by name
 windows-core = "0.62"
 windows = { version = "0.62", features = [

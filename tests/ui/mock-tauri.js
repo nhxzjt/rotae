@@ -52,6 +52,7 @@ const fixtures = {
     const groups = pages.length && !pages.some((p) => p.page === 1) ? [{ word: 'Rosenberg', again: false, places: [{ page: 1, rects: [[0.1, 0.2, 0.15, 0.02]] }] }] : [];
     return { words: pages.length ? ['Rosenberg', 'AB-12'] : [], groups, pages: 3, read: 3, more: false, unread: [], in_name: null, ...SCN.elsewhere };
   },
+  plan_words: ({ words }) => SCN.plans?.[words] ?? { steps: [], unknown: [], problems: [] },
   run_action: () => null, open_editor: () => null, open_with: () => null, shelf_add: () => null, open_hub: () => null,
   overlay_hide: () => null,
   pdf_thumbs: ({ only }) => {

@@ -66,10 +66,9 @@ public func menuKind(_ paths: [String]) -> FileKind {
 /// Must agree with the engine's `is_group`: these see the whole selection as one unit.
 public func isGroup(_ a: Action) -> Bool {
     switch a["op"]?.string ?? "" {
-    case "zip", "hash", "copy_path", "copy_text", "merge", "diff", "shred", "slideshow", "contact_sheet", "copy_path_as": return true
+    case "zip", "hash", "copy_path", "copy_text", "merge", "diff", "shred", "slideshow", "contact_sheet", "copy_path_as", "burn_file": return true
     case "hashes": return a["algo"]?.string != "all"
-    // a recipe that begins by joining files takes them all at once
-    case "chain": if case .a(let steps)? = a["steps"], case .o(let first)? = steps.first { return isGroup(first) }; return false
+    case "chain": if case .a(let steps)? = a["steps"] { return steps.contains { if case .o(let s) = $0 { return isGroup(s) }; return false } }; return false
     case "native":
         let v = a["verb"]?.string ?? "", g = a["arg"]?.string ?? ""
         return (v == "sheet" && g == "merge") || (v == "ledger" && ["einvoice", "invoice", "reconcile", "mailmerge"].contains(g)) || (v == "paper" && g == "compare")
@@ -94,7 +93,7 @@ public func resourceClass(_ a: Action, paths: [String]) -> ResourceClass {
 }
 
 public func unattendedAllowed(_ a: Action) -> Bool {
-    let ok: Set<String> = ["convert", "compress", "resize", "rotate", "strip_metadata", "extract_audio", "mute", "crop", "add_bg", "trim", "format_json", "zip", "hash", "hashes", "identify", "target_size", "speed", "flip", "thumbnail", "audio_fix", "ocr", "qr_read", "icon_set", "palette", "watermark", "vectorize", "remove_bg", "blur_faces", "upscale", "page_numbers", "pdf_text", "extract_images", "native"]
+    let ok: Set<String> = ["convert", "compress", "resize", "rotate", "strip_metadata", "extract_audio", "mute", "crop", "add_bg", "trim", "format_json", "zip", "hash", "hashes", "identify", "target_size", "speed", "flip", "thumbnail", "audio_fix", "ocr", "qr_read", "icon_set", "palette", "watermark", "vectorize", "remove_bg", "blur_faces", "upscale", "page_numbers", "pdf_text", "extract_images", "fit", "pick_pages", "native"]
     let op = a["op"]?.string ?? ""
     if op == "chain", case .a(let steps)? = a["steps"] {
         return steps.allSatisfy { if case .o(let s) = $0 { return unattendedAllowed(s) }; return false }
@@ -118,6 +117,7 @@ public struct EngineEvent: Decodable {
     public var pages: [String]?
     public var scan: CleanScan?
     public var places: FoundPlaces?
+    public var plan: SaidPlan?
     public struct LanShare: Decodable { public let url: String; public let qr: String; public let minutes: Int }
     public static func parse(_ line: Data) -> EngineEvent? { try? JSONDecoder().decode(EngineEvent.self, from: line) }
 }

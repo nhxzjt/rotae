@@ -164,7 +164,7 @@ fn media() {
     // ten bits a colour, as phones film HDR
     let ten = d.join("ten.mkv");
     ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p10le", ten.to_str().unwrap()]);
-    check(&[ten], Action::TargetSize { mb: 1.0 });
+    check(&[ten], Action::TargetSize { mb: 0.06 });
     let merged = check(&[mp4, silent], Action::Merge);
     assert!((tools::duration(&merged[0]) - 5.0).abs() < 0.3);
 
@@ -306,8 +306,8 @@ fn media_extras() {
         mp4.to_str().unwrap(),
     ]);
     let v = vec![mp4.clone()];
-    let small = check(&v, Action::TargetSize { mb: 0.5 });
-    assert!(std::fs::metadata(&small[0]).unwrap().len() < 512 * 1024);
+    let small = check(&v, Action::TargetSize { mb: 0.055 });
+    assert!(std::fs::metadata(&small[0]).unwrap().len() <= 55_000);
     check(&v, Action::Speed { factor: 2.0 });
     check(&v, Action::Speed { factor: 0.25 });
     check(&v, Action::Flip { dir: "h".into() });

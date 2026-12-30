@@ -24,6 +24,7 @@
     "allow-open-logs",
     "allow-open-with",
     "allow-pentest-tools",
+    "allow-plan-words",
     "allow-rename-files",
     "allow-report-bug",
     "allow-reveal",

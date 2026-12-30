@@ -7,6 +7,7 @@ import { extOf, flatActions, loadContext, menuFor, noteUse } from './menu.js';
 import { pic, thumb } from './pics.js';
 import { runTarget } from './run.js';
 import { initTheme, onLook } from './theme.js';
+import { examplesFor, planFor, planItem, planLines, withAnswers } from './say.js';
 import { addView, choice, errorLine, h, head, key, LINUX, name, part, row, settings, settingsSections, shared, toggle, views } from './ui.js';
 import './features.js';
 import './recipes.js';
@@ -207,7 +208,8 @@ addView({
     if (!files.length) return empty(root);
     const { kind, groups } = groupsFor(files);
     const count = groups.reduce((n, [, list]) => n + list.length, 0);
-    const q = h('input', { type: 'search', class: 'search', placeholder: `Search ${count} actions…`, 'aria-label': 'Search actions', 'aria-controls': 'actions-list' });
+    const q = h('input', { type: 'search', class: 'search', maxlength: 600, placeholder: `Say what you want, or search ${count} actions…`, title: LINUX ? null : 'Win + H types what you say', 'aria-label': 'Say what you want, or search actions', 'aria-controls': 'actions-list' });
+    const tries = h('p', { class: 'tries soft' }, h('span', {}, 'For example'), examplesFor(kind).map((words) => key(words, () => ((q.value = words), typed(), q.focus()), '', { translate: 'no' })));
     const list = h('div', { class: 'list', id: 'actions-list', role: 'listbox', 'aria-label': 'Actions' });
     const none = h('p', { class: 'soft', role: 'status', hidden: true }, 'Nothing matches.');
     let shown = []; // [{ it, e }] in reading order
@@ -225,17 +227,37 @@ addView({
       shown.push({ it, e });
       return e;
     };
+    let plan = null;
+    const sayOption = (steps) => {
+      const it = planItem(plan, plan.words);
+      const e = h('div', { class: 'key plan', id: 'action-0', role: 'option', onclick: () => run(it, kind), onmousemove: () => sel !== 0 && select(0, false) }, steps);
+      shown.push({ it, e });
+      return e;
+    };
     const paint = () => {
       const words = q.value.trim();
       shown = [];
+      tries.hidden = !!words || !tries.querySelector('.key');
+      const found = groups.some(([, items]) => items.some((it) => match(it, words)));
+      const worth = plan && words && plan.words === words && (plan.steps.length > 1 || !found) && (plan.steps.length || plan.problems.length);
       list.replaceChildren(
+        ...(worth ? [planLines(plan, { option: sayOption, run: () => run(planItem(plan, plan.words), kind), kind })] : []),
         ...groups.flatMap(([title, items]) => {
           const fits = items.filter((it) => match(it, words));
           return fits.length ? h('div', { class: 'group', role: 'group', 'aria-label': title }, h('b', {}, title), h('div', { class: 'keys' }, fits.map(option))) : [];
         }),
       );
-      none.hidden = shown.length > 0;
+      none.hidden = shown.length > 0 || !!worth;
       select(words ? 0 : sel, false);
+    };
+    const typed = async () => {
+      paint();
+      const words = q.value.trim();
+      if (!words) return;
+      const next = await planFor(words, files).catch(() => null);
+      if (q.value.trim() !== words) return;
+      plan = next;
+      paint();
     };
     /** Moves to the nearest action in the line above or below. */
     const line = (dir) => {
@@ -249,19 +271,25 @@ addView({
       });
       if (best) select(best.i);
     };
-    q.addEventListener('input', paint);
-    q.addEventListener('keydown', (e) => {
+    q.addEventListener('input', typed);
+    q.addEventListener('keydown', async (e) => {
       if (e.key === 'ArrowDown') line(1);
       else if (e.key === 'ArrowUp') line(-1);
       else if (e.key === 'ArrowRight' && q.selectionStart === q.value.length) select(sel + 1);
       else if (e.key === 'ArrowLeft' && (sel > 0 || !q.value)) select(sel - 1);
-      else if (e.key === 'Enter') return run(shown[sel]?.it, kind);
+      else if (e.key === 'Enter') {
+        if (e.isComposing) return;
+        e.preventDefault();
+        const words = q.value.trim();
+        if (words && plan?.words !== words) await typed();
+        return run(shown[sel]?.it, kind);
+      }
       else return;
       e.preventDefault();
     });
     const top = shared.subject();
     top.append(key('Put down', () => ((shared.files = []), show('actions')), '', { title: 'Choose other files' }));
-    root.append(top, q, list, none);
+    root.append(top, q, tries, list, none);
     paint();
     setTimeout(() => q.focus({ preventScroll: true }), 30);
   },
@@ -297,18 +325,18 @@ addView({
       e.preventDefault();
       // double Enter or click must not queue the job twice
       if (submit.disabled) return;
-      const values = {};
+      const answers = [];
       for (const [f, inp] of inputs) {
         if (f.again) {
-          if (inp.value !== values[f.again]) return err.say('The two entries are different.');
-        } else values[f.key] = f.number ? Number(inp.value) : inp.value;
+          if (inp.value !== answers.at(-1).value[f.again]) return err.say('The two entries are different.');
+        } else answers.push({ at: f.at, value: { [f.key]: f.number ? Number(inp.value) : inp.value } });
       }
       err.say('');
       submit.disabled = true;
       try {
         // a pentest tool's authorization question was answered: the backend checks this too
         const confirmed = it.danger && it.action?.op === 'pentest' ? { confirmed: true } : {};
-        await runTarget({ ...it, ask: undefined, action: { ...it.action, ...values, ...confirmed } }, files);
+        await runTarget({ ...it, ask: undefined, action: { ...withAnswers(it.action, answers), ...confirmed } }, files);
         asking = null;
         getCurrentWindow().hide();
       } catch (x) {

@@ -106,21 +106,8 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
             // Structural: the same pages, text and pictures, packed tighter (object streams,
             // best Flate, unused resources dropped). It is never larger and text stays text.
             // Pictures are not down-sampled.
-            let qpdf = super::addons::tool_path("qpdf").ok_or_else(|| anyhow!(super::addons::missing("qpdf", "Compressing a PDF needs the qpdf add-on: Settings › Add-ons")))?;
             let out = out_path(src, Some("Compressed"), "pdf");
-            let pack = |from: &Path, to: &Path| -> Result<()> {
-                let mut cmd = std::process::Command::new(&qpdf);
-                cmd.args(["--object-streams=generate", "--compress-streams=y", "--recompress-flate", "--compression-level=9", "--remove-unreferenced-resources=yes", "--"])
-                    .arg(from)
-                    .arg(to);
-                let o = tools::output_within(&mut cmd, std::time::Duration::from_secs(300))?;
-                // 3 means "done, with warnings"
-                if !matches!(o.status.code(), Some(0 | 3)) {
-                    let _ = std::fs::remove_file(to);
-                    bail!("couldn't compress this PDF: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("qpdf failed"));
-                }
-                Ok(())
-            };
+            use super::pdfsmall::pack;
             pack(src, &out)?;
             // pictures far sharper than a page can show are brought down to 150 dpi; the result only stays if smaller
             let mid = out.with_extension("sampled.pdf");
@@ -139,6 +126,7 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
             note(&format!("Text kept as text; {:.0}% smaller", 100.0 * (before - after) as f64 / before as f64));
             Ok(vec![out])
         }
+        Action::TargetSize { mb } => super::pdfsmall::under(src, *mb, progress).map(|p| vec![p]),
         Action::Split => {
             if n < 2 {
                 bail!("this PDF has only one page");

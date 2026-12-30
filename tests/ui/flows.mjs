@@ -15,6 +15,19 @@ const axeIssues = async (p) => {
 
 const show = (p, paths, more = {}) => p.emit('overlay:show', { paths, ...more });
 
+const wide = {
+  steps: [
+    { label: '1600 pixels wide', action: { op: 'fit', width: 1600, height: 0 }, ask: null },
+    { label: 'Convert to JPG', action: { op: 'convert', to: 'jpg' }, ask: null },
+  ],
+  unknown: [],
+  problems: [],
+};
+const say = async (p, words) => {
+  await p.waitFor(`document.querySelector('input.search')`);
+  await p.eval(`(() => { const q = document.querySelector('input.search'); q.value = ${JSON.stringify(words)}; q.dispatchEvent(new Event('input')); })()`);
+};
+
 export const flows = [
   // --- the wheel -------------------------------------------------------------------------
   {
@@ -98,6 +111,73 @@ export const flows = [
     },
   },
   {
+    name: 'hub: typed words become steps and Enter runs them',
+    path: '/hub.html',
+    scn: { hub_take: { view: 'actions', paths: [png] }, plans: { '1600 wide, jpg': wide } },
+    async run(p, assert) {
+      await say(p, '1600 wide, jpg');
+      await p.waitFor(`document.querySelectorAll('.said .step').length === 2`);
+      assert.equal(await p.eval(`document.querySelector('.key.plan').getAttribute('aria-selected')`), 'true');
+      await p.eval(`document.querySelector('input.search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await p.waitFor(`window.__calls.some(c => c[0] === 'run_action')`);
+      const [, args] = (await p.calls()).find((c) => c[0] === 'run_action');
+      assert.deepEqual(args, { paths: [png], title: '1600 wide, jpg', action: { op: 'chain', steps: wide.steps.map((s) => s.action) } });
+    },
+  },
+  {
+    name: 'hub: Enter right after typing waits for the steps instead of running something else',
+    path: '/hub.html',
+    scn: { hub_take: { view: 'actions', paths: [png] }, plans: { '1600 wide, jpg': wide } },
+    async run(p, assert) {
+      await p.waitFor(`document.querySelector('input.search')`);
+      await p.eval(`(() => { const q = document.querySelector('input.search'); q.value = '1600 wide, jpg'; q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+      await p.waitFor(`window.__calls.some(c => c[0] === 'run_action')`);
+      assert.equal((await p.calls()).find((c) => c[0] === 'run_action')[1].title, '1600 wide, jpg');
+    },
+  },
+  {
+    name: 'hub: a word that was not understood stops Enter and is named',
+    path: '/hub.html',
+    scn: { hub_take: { view: 'actions', paths: [png] }, plans: { 'jpg with glitter dust': { ...wide, unknown: ['glitter dust'] } } },
+    async run(p, assert) {
+      await say(p, 'jpg with glitter dust');
+      await p.waitFor(`document.querySelector('.doubt')`);
+      assert.match(await p.text('.doubt'), /glitter dust/);
+      await p.eval(`document.querySelector('input.search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await p.sleep(150);
+      assert.equal((await p.calls('run_action')).length, 0);
+      await p.eval(`[...document.querySelectorAll('.said .key')].find((k) => k.textContent === 'Run these steps anyway').click()`);
+      await p.waitFor(`window.__calls.some(c => c[0] === 'run_action')`);
+    },
+  },
+  {
+    name: 'hub: a step that needs a password asks for it and puts it into that step only',
+    path: '/hub.html',
+    scn: { hub_take: { view: 'actions', paths: [png] }, plans: { 'to pdf, lock it': { steps: [{ label: 'Convert to PDF', action: { op: 'convert', to: 'pdf' }, ask: null }, { label: 'Set a password', action: { op: 'protect', password: '' }, ask: 'password' }], unknown: [], problems: [] } } },
+    async run(p, assert) {
+      await say(p, 'to pdf, lock it');
+      await p.waitFor(`document.querySelector('.key.plan')`);
+      await p.eval(`document.querySelector('.key.plan').click()`);
+      await p.waitFor(`document.querySelectorAll('form.ask input').length === 2`);
+      await p.eval(`(() => { document.querySelectorAll('form.ask input').forEach((i) => (i.value = 'made up')); document.querySelector('form.ask').requestSubmit(); })()`);
+      await p.waitFor(`window.__calls.some(c => c[0] === 'run_action')`);
+      const [, args] = (await p.calls()).find((c) => c[0] === 'run_action');
+      assert.deepEqual(args.action.steps, [{ op: 'convert', to: 'pdf' }, { op: 'protect', password: 'made up' }]);
+    },
+  },
+  {
+    name: 'hub: typed steps are kept as a recipe',
+    path: '/hub.html',
+    scn: { hub_take: { view: 'actions', paths: [png] }, plans: { '1600 wide, jpg': wide } },
+    async run(p, assert) {
+      await say(p, '1600 wide, jpg');
+      await p.waitFor(`document.querySelector('.said .keys .key')`);
+      await p.eval(`document.querySelector('.said .keys .key').click()`);
+      const [saved] = JSON.parse(await p.eval(`localStorage.getItem('rotae.menu')`)).recipes;
+      assert.deepEqual([saved.name, saved.kind, saved.steps.length], ['1600 wide, jpg', 'image', 2]);
+    },
+  },
+  {
     name: 'hub: search with no match says so',
     path: '/hub.html',
     scn: { hub_take: { view: 'actions', paths: [png] } },
@@ -138,9 +218,9 @@ export const flows = [
       await p.waitFor(`document.querySelector('[role=listbox] [role=option][aria-selected=true]')`);
       assert.equal(await p.eval(`document.querySelector('nav [aria-current=page]')?.textContent.trim().length > 0`), true);
       assert.equal(await p.eval(`document.querySelector('input.search').getAttribute('aria-activedescendant')`), 'action-0');
-      await p.waitFor(`document.querySelector('input.search').getAttribute('aria-label') === 'Tìm thao tác'`);
+      await p.waitFor(`document.querySelector('input.search').getAttribute('aria-label') === 'Nói điều bạn muốn, hoặc tìm thao tác'`);
       // the search box itself is translated too (it used to keep its English placeholder)
-      assert.match(await p.eval(`document.querySelector('input.search').placeholder`), /^Tìm trong \d+ thao tác…$/);
+      assert.match(await p.eval(`document.querySelector('input.search').placeholder`), /tìm trong \d+ thao tác…$/);
     },
   },
   {

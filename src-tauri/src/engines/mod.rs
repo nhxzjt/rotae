@@ -9,16 +9,20 @@ pub mod files;
 mod fuzz;
 pub mod image;
 pub mod imagex;
+#[cfg(test)]
+mod limit_tests;
 pub mod magic;
 pub mod media;
 pub mod office;
 #[cfg(windows)]
 pub mod pack;
 pub mod pdf;
+pub mod pdfsmall;
 pub mod pdfwrite;
 pub mod pdfx;
 pub mod pentest;
 pub mod recon;
+pub mod say;
 pub mod security;
 #[cfg(test)]
 mod tests;
@@ -198,6 +202,18 @@ pub enum Action {
         rotate: Vec<u32>,
     },
     PageNumbers,
+    BurnFile,
+    PickPages {
+        list: String,
+        #[serde(default)]
+        drop: bool,
+    },
+    Fit {
+        #[serde(default)]
+        width: u32,
+        #[serde(default)]
+        height: u32,
+    },
     /// a PNG (data URL) placed on `page` at [x, y, w, h] fractions from the top-left
     Stamp {
         page: u32,
@@ -251,14 +267,40 @@ pub fn take_notes() -> Vec<String> {
     NOTES.with(|n| std::mem::take(&mut *n.borrow_mut()))
 }
 
+pub fn limit_bytes(mb: f64) -> Result<u64> {
+    if !(0.001..=1_000_000.0).contains(&mb) {
+        bail!("the size limit has to be more than zero");
+    }
+    Ok((mb * 1e6) as u64)
+}
+
+pub fn size_label(mb: f64) -> String {
+    let trimmed = |v: f64, digits: usize| {
+        let s = format!("{v:.digits$}");
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s
+        }
+    };
+    if mb < 1.0 {
+        format!("{} KB", trimmed(mb * 1000.0, 0))
+    } else {
+        format!("{} MB", trimmed(mb, 2))
+    }
+}
+
 /// Actions that treat the whole selection as one unit.
 pub fn is_group(a: &Action) -> bool {
+    if let Action::Chain { steps } = a {
+        return steps.iter().any(is_group);
+    }
     #[cfg(target_os = "macos")]
     if let Action::Native { verb, arg } = a {
         return crate::desk::is_group(verb, arg);
     }
     files::is_group(a)
-        || matches!(a, Action::Merge | Action::Diff | Action::Shred | Action::Slideshow { .. } | Action::ContactSheet)
+        || matches!(a, Action::Merge | Action::BurnFile | Action::Diff | Action::Shred | Action::Slideshow { .. } | Action::ContactSheet)
         || matches!(a, Action::Hashes { algo } if algo != "all")
 }
 
@@ -296,6 +338,9 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
     }
     if matches!(action, Action::Clean { .. }) {
         return crate::clean::run_action(paths, action, progress);
+    }
+    if let Action::BurnFile = action {
+        return media::burn_file(paths, progress);
     }
     if let Action::Slideshow { seconds } = action {
         return media::slideshow(paths, *seconds, progress);
@@ -340,6 +385,7 @@ fn chain(paths: &[PathBuf], steps: &[Action], progress: Progress) -> Result<Vec<
     // what a custom command made is a guess (whatever appeared in the folder meanwhile, maybe a
     // download that finished): those files are never cleaned up as in-between results
     let mut guessed: Vec<PathBuf> = Vec::new();
+    let mut beside: Vec<PathBuf> = Vec::new();
     let (mut nothing_gained, mut only_reported) = (None, false);
     for (k, step) in steps.iter().enumerate() {
         let units: Vec<Vec<PathBuf>> = if is_group(step) { vec![cur.clone()] } else { cur.iter().map(|p| vec![p.clone()]).collect() };
@@ -356,6 +402,11 @@ fn chain(paths: &[PathBuf], steps: &[Action], progress: Progress) -> Result<Vec<
             };
             next.extend(r?);
         }
+        if matches!(step, Action::Transcribe { burn: true }) && k + 1 < steps.len() {
+            let (words, films): (Vec<PathBuf>, Vec<PathBuf>) = next.into_iter().partition(|p| crate::naming::ext(p) == "srt");
+            beside.extend(words);
+            next = films;
+        }
         // steps that only copy or report (hash, copy path…) pass their input on
         if next.is_empty() {
             only_reported = true;
@@ -371,7 +422,7 @@ fn chain(paths: &[PathBuf], steps: &[Action], progress: Progress) -> Result<Vec<
     for p in made.iter().filter(|p| !cur.contains(p) && !guessed.contains(p)) {
         let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
     }
-    let results: Vec<PathBuf> = cur.into_iter().filter(|p| !paths.contains(p)).collect();
+    let results: Vec<PathBuf> = cur.into_iter().filter(|p| !paths.contains(p)).chain(beside).collect();
     match nothing_gained {
         Some(e) if results.is_empty() && !only_reported => Err(e),
         _ => Ok(results),

@@ -256,6 +256,12 @@ pub async fn run_action(app: AppHandle, window: tauri::WebviewWindow, paths: Vec
     queue(&app, paths.into_iter().map(PathBuf::from).collect(), action, title)
 }
 
+#[tauri::command]
+pub async fn plan_words(words: String, paths: Vec<String>) -> engines::say::Plan {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    engines::say::plan(&words, &paths.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+}
+
 static WAITING_OR_RUNNING: AtomicUsize = AtomicUsize::new(0);
 
 #[tauri::command]

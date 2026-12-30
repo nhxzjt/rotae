@@ -210,6 +210,12 @@ fn animated(src: &Path) -> bool {
 
 pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBuf>> {
     progress(0.1);
+    let to_film = matches!(action, Action::Convert { to } if matches!(to.as_str(), "mp4" | "webm" | "mov" | "mkv"));
+    if ext(src) == "gif" && (to_film || animated(src)) {
+        if let Some(made) = media::moving_gif(src, action, progress) {
+            return Ok(vec![made?]);
+        }
+    }
     // re-encoding would silently keep only the first frame
     if !matches!(action, Action::Convert { .. }) && animated(src) {
         bail!("this is an animated picture; this action would keep only its first frame");
@@ -232,6 +238,15 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
             save(&small, &out, &fmt, 90)?;
             out
         }
+        Action::Fit { width, height } => {
+            let img = open(src)?;
+            let (w, h) =
+                fitted((img.width(), img.height()), (*width, *height)).with_context(|| format!("this picture is already small enough ({} × {})", img.width(), img.height()))?;
+            let out = out_path(src, Some(&format!("{w}x{h}")), &fmt);
+            save(&img.resize_exact(w, h, imageops::FilterType::Lanczos3), &out, &fmt, 90)?;
+            out
+        }
+        Action::TargetSize { mb } => under(src, *mb, progress)?,
         Action::Rotate { deg } => {
             let img = open(src)?;
             let r = match deg {
@@ -282,6 +297,87 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
     };
     progress(1.0);
     Ok(vec![out])
+}
+
+pub fn fitted((w, h): (u32, u32), (max_w, max_h): (u32, u32)) -> Option<(u32, u32)> {
+    let by = |max: u32, have: u32| if max == 0 { f64::INFINITY } else { max as f64 / have.max(1) as f64 };
+    let scale = by(max_w, w).min(by(max_h, h));
+    let side = |v: u32| ((v as f64 * scale).round() as u32).max(1);
+    (scale < 1.0).then(|| (side(w), side(h)))
+}
+
+const WORST: u8 = 50;
+const BEST: u8 = 92;
+const SMALLEST_SIDE: u32 = 16;
+
+fn under(src: &Path, mb: f64, progress: Progress) -> Result<PathBuf> {
+    let limit = super::limit_bytes(mb)?;
+    let label = super::size_label(mb);
+    let had = fs::metadata(src)?.len();
+    if had <= limit {
+        bail!("this picture is already small enough ({})", super::size_label(had as f64 / 1e6));
+    }
+    let fmt = match ext(src).as_str() {
+        "png" => "png",
+        "webp" => "webp",
+        "avif" => "avif",
+        _ => "jpg",
+    };
+    let whole = open(src)?;
+    let whole = if fmt == "webp" {
+        fitted((whole.width(), whole.height()), (WEBP_MAX, WEBP_MAX)).map_or(whole.clone(), |(w, h)| whole.resize_exact(w, h, imageops::FilterType::Lanczos3))
+    } else {
+        whole
+    };
+    let mut img = whole.clone();
+    for round in 0..10 {
+        let mut bytes = encoded(&img, fmt, WORST)?;
+        progress(0.1 + 0.08 * round as f32);
+        if bytes.len() as u64 <= limit {
+            if fmt != "png" {
+                let (mut good, mut bad) = (WORST, BEST + 1);
+                while bad - good > 1 {
+                    let middle = good + (bad - good) / 2;
+                    let tried = encoded(&img, fmt, middle)?;
+                    if tried.len() as u64 <= limit {
+                        (good, bytes) = (middle, tried);
+                    } else {
+                        bad = middle;
+                    }
+                }
+            }
+            let out = out_path(src, Some(&label), fmt);
+            fs::write(&out, &bytes)?;
+            let same_size = (img.width(), img.height()) == (whole.width(), whole.height());
+            let size = super::size_label(bytes.len() as f64 / 1e6);
+            super::note(&if same_size { format!("{size} (limit {label})") } else { format!("{size} (limit {label}), now {} × {}", img.width(), img.height()) });
+            return Ok(out);
+        }
+        let shrink = ((limit as f64 / bytes.len() as f64).sqrt() * 0.97).clamp(0.05, 0.95);
+        let (w, h) = ((img.width() as f64 * shrink) as u32, (img.height() as f64 * shrink) as u32);
+        if w.max(h) < SMALLEST_SIDE {
+            break;
+        }
+        img = whole.resize_exact(w.max(1), h.max(1), imageops::FilterType::Lanczos3);
+    }
+    bail!("couldn't get it under {label}; try a bigger size")
+}
+
+fn encoded(img: &DynamicImage, fmt: &str, quality: u8) -> Result<Vec<u8>> {
+    Ok(match fmt {
+        "png" => oxipng::optimize_from_memory(&png_bytes(img)?, &oxipng::Options::from_preset(3))?,
+        "webp" => {
+            let rgba = img.to_rgba8();
+            webp::Encoder::from_rgba(&rgba, rgba.width(), rgba.height()).encode(quality as f32).to_vec()
+        }
+        "avif" => {
+            let tmp = crate::naming::temp_file("avif");
+            let made = save(img, &tmp, "avif", quality).and_then(|_| Ok(fs::read(&tmp)?));
+            let _ = fs::remove_file(tmp);
+            made?
+        }
+        _ => jpeg_bytes(img, quality)?,
+    })
 }
 
 fn compress(src: &Path, level: Level) -> Result<PathBuf> {

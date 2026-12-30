@@ -24,6 +24,8 @@ struct Request {
     #[serde(default)]
     verb: String,
     #[serde(default)]
+    words: String,
+    #[serde(default)]
     pages: Vec<engines::CoverPage>,
     #[serde(default)]
     page: u32,
@@ -154,6 +156,11 @@ pub fn serve() -> i32 {
         "share_lan" => share_lan(req.paths),
         "share_r2" => share_r2(req.paths),
         "disguise" => disguise(req.paths),
+        "plan" => {
+            let files: Vec<&Path> = req.paths.iter().map(PathBuf::as_path).collect();
+            emit(json!({"event": "done", "outputs": [], "plan": engines::say::plan(&req.words, &files)}));
+            0
+        }
         "pdf_page" => about(&req.paths, "pages", |p| {
             let path = p.to_string_lossy().into_owned();
             tauri::async_runtime::block_on(engines::pdf::pdf_thumbs(path, PAGE_WIDTH, None, Some(req.page))).map_err(anyhow::Error::msg)
@@ -282,8 +289,8 @@ pub fn unattended_ok(a: &Action) -> bool {
         Convert { .. } | Compress { .. } | Resize { .. } | Rotate { .. } | StripMetadata | ExtractAudio { .. } | Mute | Crop { .. } | AddBg { .. }
         | Trim { .. } | FormatJson { .. } | Zip | Hash | Hashes { .. } | Identify | TargetSize { .. } | Speed { .. } | Flip { .. } | Thumbnail
         | AudioFix { .. } | Ocr { .. } | QrRead | IconSet { .. } | Palette | Watermark { .. } | Vectorize | RemoveBg | BlurFaces | Upscale { .. }
-        | PageNumbers | PdfText | ExtractImages | Native { .. } => true,
-        Merge | Split | Redact { .. } | Extract | CopyPath | CopyText | Strings | PeInfo | VerifySignature | Sandbox | Encrypt { .. } | Decrypt { .. }
+        | PageNumbers | PdfText | ExtractImages | Fit { .. } | PickPages { .. } | Native { .. } => true,
+        Merge | BurnFile | Split | Redact { .. } | Extract | CopyPath | CopyText | Strings | PeInfo | VerifySignature | Sandbox | Encrypt { .. } | Decrypt { .. }
         | Shred | Locks | VirusTotal | Tool { .. } | Base64 { .. } | CopyPathAs { .. } | Diff | Frames { .. } | Slideshow { .. } | Transcribe { .. }
         | QrMake | ContactSheet | Pages { .. } | Stamp { .. } | Protect { .. } | Unprotect { .. } | Custom { .. } | Clean { .. } | Pentest { .. } => false,
     }
